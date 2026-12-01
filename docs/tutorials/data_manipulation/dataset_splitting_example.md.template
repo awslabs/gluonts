@@ -120,3 +120,26 @@ test_pairs = test_template.generate_instances(
 
 plot_dataset_splitting(dataset, training_dataset, test_pairs)
 ```
+
+## Evaluating the test windows
+
+Use `test_pairs.input` for prediction so that the predictor sees only the history
+available at the start of each window. Here, a seasonal naive predictor repeats
+the observations from the same hours one week earlier.
+
+```python
+from gluonts.ev.metrics import MASE, RMSE
+from gluonts.model.evaluation import evaluate_forecasts
+from gluonts.model.seasonal_naive import SeasonalNaivePredictor
+
+predictor = SeasonalNaivePredictor(
+    prediction_length=prediction_length, season_length=7 * 24
+)
+forecasts = predictor.predict(test_pairs.input)
+scores = evaluate_forecasts(forecasts, test_data=test_pairs, metrics=[MASE(), RMSE()])
+print(scores)
+```
+
+`evaluate_forecasts` pairs each forecast with its held-out label in window order.
+The result contains one row of scores across all three windows. An observation
+in two overlapping windows contributes to both forecasts' scores.
