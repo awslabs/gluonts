@@ -92,6 +92,16 @@ plt.show()
 Note, the forecasts are displayed in terms of a probability distribution and
 the shaded areas represent the 50% and 90% prediction intervals.
 
+To score the three forecast windows together, pass the forecasts and the same
+`test_data` used for prediction to `evaluate_forecasts`:
+
+```py
+from gluonts.ev.metrics import RMSE
+from gluonts.model.evaluation import evaluate_forecasts
+
+print(evaluate_forecasts(forecasts, test_data=test_data, metrics=[RMSE()]))
+```
+
 
 ## Contributing
 
