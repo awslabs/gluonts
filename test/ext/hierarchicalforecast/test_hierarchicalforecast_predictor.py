@@ -16,7 +16,9 @@ from tempfile import TemporaryDirectory
 import itertools
 import pytest
 
+from statsforecast.core import StatsForecast
 from statsforecast.models import AutoARIMA, AutoETS
+from hierarchicalforecast.core import HierarchicalReconciliation
 from hierarchicalforecast.methods import (
     BottomUp,
     ERM,
@@ -33,6 +35,7 @@ from gluonts.ext.hierarchicalforecast import (
     ModelConfig,
     HierarchicalForecastPredictor,
 )
+from gluonts.time_feature import hour_of_day
 
 TOLERANCE = 10.0
 SEASON_LENGTH = 2
@@ -203,3 +206,162 @@ def test_model_config(
     assert config.intervals == intervals
     assert config.forecast_keys == forecast_keys
     assert config.statsforecast_keys == statsforecast_keys
+
+
+# `base_model` and `reconciler` are decoded as type references and called with
+# `model_params` / `reconciler_params` in `__init__`.
+
+S_MATRIX = [
+    [1, 1, 1, 1],
+    [1, 1, 0, 0],
+    [0, 0, 1, 1],
+    [1, 0, 0, 0],
+    [0, 1, 0, 0],
+    [0, 0, 1, 0],
+    [0, 0, 0, 1],
+]
+
+
+def make_predictor(**kwargs):
+    params = dict(
+        prediction_length=PREDICTION_LENGTH,
+        base_model=AutoARIMA,
+        reconciler=BottomUp,
+        S=S_MATRIX,
+        tags=TAGS,
+        ts_names=TS_NAMES,
+        model_params={"season_length": SEASON_LENGTH},
+    )
+    params.update(kwargs)
+    return HierarchicalForecastPredictor(**params)
+
+
+def type_ref(class_name):
+    return {"__kind__": "type", "class": class_name}
+
+
+def test_predictor_decode_roundtrip():
+    predictor = make_predictor(
+        reconciler=TopDown, reconciler_params={"method": "average_proportions"}
+    )
+    assert serde.decode(serde.encode(predictor)) == predictor
+
+
+@pytest.mark.parametrize(
+    "value", [AutoARIMA, AutoETS, BottomUp, MinTrace, TopDown]
+)
+def test_type_refs_are_decoded(value):
+    assert serde.decode(serde.encode(value)) is value
+
+
+@pytest.mark.parametrize(
+    "class_name",
+    [
+        # defined in the packages, but not a model / reconciler
+        "statsforecast.core.StatsForecast",
+        "statsforecast.models.auto_arima_f",
+        "hierarchicalforecast.core.HierarchicalReconciliation",
+        # re-exported by the packages
+        "statsforecast.core.Path",
+        "statsforecast.core.ProcessPoolExecutor",
+        "statsforecast.models.minimize",
+        "statsforecast.models.np.ndarray",
+        "hierarchicalforecast.methods.deepcopy",
+        "hierarchicalforecast.methods.OrderedDict",
+        "hierarchicalforecast.methods.ThreadPoolExecutor",
+    ],
+)
+def test_type_refs_reject_other_names(class_name):
+    with pytest.raises(ValueError, match="is not a serde-decodable type ref"):
+        serde.decode(type_ref(class_name))
+
+
+@pytest.mark.parametrize(
+    "class_name",
+    [
+        "statsforecast.models.AutoARIMA",
+        "hierarchicalforecast.methods.BottomUp",
+    ],
+)
+@pytest.mark.parametrize("kind", ["instance", "stateful"])
+def test_models_are_not_instantiated_during_decoding(class_name, kind):
+    # only allowed as type references
+    with pytest.raises(ValueError, match="is not a serde-decodable name"):
+        serde.decode({"__kind__": kind, "class": class_name, "kwargs": {}})
+
+
+@pytest.mark.parametrize(
+    "base_model",
+    [dict, BottomUp, StatsForecast, AutoARIMA(), hour_of_day, None],
+)
+def test_predictor_rejects_base_model(base_model):
+    with pytest.raises(ValueError, match="`base_model` must be"):
+        make_predictor(base_model=base_model)
+
+
+@pytest.mark.parametrize(
+    "reconciler",
+    [dict, AutoARIMA, HierarchicalReconciliation, BottomUp(), hour_of_day],
+)
+def test_predictor_rejects_reconciler(reconciler):
+    with pytest.raises(ValueError, match="`reconciler` must be"):
+        make_predictor(reconciler=reconciler)
+
+
+@pytest.mark.parametrize("params", ["model_params", "reconciler_params"])
+@pytest.mark.parametrize(
+    "value",
+    [
+        object(),
+        hour_of_day,
+        AutoARIMA,
+        [1, object()],
+        {1: 2},
+        {"a": {"b": hour_of_day}},
+    ],
+)
+def test_predictor_rejects_non_primitive_params(params, value):
+    with pytest.raises(ValueError, match="may only contain"):
+        make_predictor(**{params: {"x": value}})
+
+
+@pytest.mark.parametrize(
+    "key, value, match",
+    [
+        (
+            "base_model",
+            type_ref("statsforecast.core.StatsForecast"),
+            "is not a serde-decodable type ref",
+        ),
+        (
+            "base_model",
+            type_ref("gluonts.model.seasonal_naive.SeasonalNaivePredictor"),
+            "`base_model` must be",
+        ),
+        (
+            "reconciler",
+            type_ref("statsforecast.models.AutoARIMA"),
+            "`reconciler` must be",
+        ),
+        (
+            "model_params",
+            {"season_length": type_ref("gluonts.time_feature.hour_of_day")},
+            "may only contain",
+        ),
+        (
+            "reconciler_params",
+            {"method": type_ref("statsforecast.models.AutoARIMA")},
+            "may only contain",
+        ),
+    ],
+)
+def test_predictor_guard_on_decode(tmp_path, key, value, match):
+    encoded = serde.encode(make_predictor())
+    encoded["kwargs"][key] = value
+    with pytest.raises(ValueError, match=match):
+        serde.decode(encoded)
+
+    make_predictor().serialize(tmp_path)
+    (tmp_path / "predictor.json").write_text(serde.dump_json(encoded))
+    with pytest.raises(ValueError, match=match):
+        Predictor.deserialize(tmp_path)
