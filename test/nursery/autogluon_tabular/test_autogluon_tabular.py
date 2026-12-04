@@ -19,6 +19,7 @@ import pandas as pd
 import tempfile
 from pathlib import Path
 
+from gluonts.core import serde
 from gluonts.dataset.common import ListDataset
 from gluonts.dataset.util import to_pandas
 from gluonts.nursery.autogluon_tabular.predictor import get_features_dataframe
@@ -243,7 +244,9 @@ def test_tabular_estimator(
         predictor = estimator.train(dataset, validation_data=validation_data)
         predictor.serialize(Path(path))
         predictor = None
-        predictor = Predictor.deserialize(Path(path))
+        # nursery models are only decoded once their namespace is allowed
+        with serde.allow_decode_namespace("gluonts.nursery.autogluon_tabular"):
+            predictor = Predictor.deserialize(Path(path))
         assert not predictor.auto_regression or any(
             l < prediction_length for l in predictor.lag_indices
         )

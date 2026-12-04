@@ -47,6 +47,33 @@ predictor = estimator.train(train_data)
 predictor = ProphetPredictor(prediction_length=24)
 ```
 
+### Saving and loading predictors
+
+Predictors can be saved to a directory and loaded again:
+
+```py
+predictor.serialize(Path("my_model"))
+predictor = Predictor.deserialize(Path("my_model"))
+```
+
+Only load models from trusted sources. When loading, GluonTS only resolves its
+own types by default. If a model contains your own components, for example
+your own `@validated` classes or functions passed as arguments (such as custom
+time features), allow their package before loading it:
+
+```py
+from gluonts.core import serde
+
+with serde.allow_decode_namespace("my_project"):
+    predictor = Predictor.deserialize(Path("my_model"))
+```
+
+`serde.allow_decode_namespace("my_project")` can also be called once without
+`with`, or the packages can be listed, comma-separated, in the
+`GLUONTS_DECODE_NAMESPACES` environment variable, for example when models are
+loaded by `gluonts.shell`. Models from `gluonts.nursery` need the same opt-in,
+e.g. `serde.allow_decode_namespace("gluonts.nursery.autogluon_tabular")`.
+
 ## Dataset
 
 In GluonTS, a `Dataset` is a collection of time series objects. Each of these
