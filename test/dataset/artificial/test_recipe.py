@@ -68,7 +68,6 @@ BASE_RECIPE = [("foo", ConstantVec(1.0)), ("cat", RandomCat([10]))]
         RandomCat([10]),
         Lag("foo", 1),
         ForEachCat(RandomGaussian()),
-        Eval("np.random.rand(length)"),
         SmoothSeasonality(Constant(12), Constant(0)),
         Add(["foo", "foo"]),
         Mul(["foo", "foo"]),
@@ -104,6 +103,21 @@ def test_call_and_repr(func) -> None:
     )
     print(ret)
     np.testing.assert_allclose(ret2, ret)
+
+
+def test_eval_call() -> None:
+    # `Eval` can be used in recipes, but `serde` refuses to decode it, since
+    # it evaluates its expression
+    func = Eval("np.random.rand(length) + x['foo']")
+    x = evaluate(BASE_RECIPE, length=10)
+
+    np.random.seed(0)
+    ret = func(x, field_name="bar", length=10, global_state={})
+    np.random.seed(0)
+    np.testing.assert_allclose(ret, np.random.rand(10) + x["foo"])
+
+    with pytest.raises(ValueError, match="Eval cannot be decoded"):
+        load_json(dump_json(func))
 
 
 @pytest.mark.parametrize(

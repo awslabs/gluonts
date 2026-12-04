@@ -110,13 +110,16 @@ class RBasePredictor(RepresentablePredictor):
         self._rinterface.initr()
         self._rpackages = rpackages
 
-        this_dir = Path(__file__).resolve().parent.absolute()
-        this_dir = Path(f"{this_dir}".replace("\\", "/"))  # for windows
-        r_files = this_dir.rglob(f"{r_file_prefix}*.R")
+        if r_file_prefix not in ("", "univariate", "hierarchical"):
+            raise ValueError(f"Unknown r_file_prefix {r_file_prefix!r}.")
 
-        for r_file in r_files:
+        this_dir = Path(__file__).resolve().parent
+        for r_file in this_dir.rglob(f"{r_file_prefix}*.R"):
+            r_file = r_file.resolve()
+            if not r_file.is_relative_to(this_dir):
+                raise ValueError(f"{r_file} is not part of {this_dir}.")
             try:
-                robjects.r(f'source("{r_file}")'.replace("\\", "\\\\"))
+                robjects.r["source"](str(r_file))
             except RRuntimeError as er:
                 raise RRuntimeError(str(er) + USAGE_MESSAGE) from er
 
