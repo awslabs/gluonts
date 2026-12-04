@@ -26,7 +26,8 @@ from toolz.dicttoolz import valmap
 from gluonts.core import fqname_for
 from gluonts.pydantic import BaseModel
 
-bad_type_msg = textwrap.dedent("""
+bad_type_msg = textwrap.dedent(
+    """
     Cannot serialize type {}. See the documentation of the `encode` and
     `validate` functions at
 
@@ -37,7 +38,8 @@ bad_type_msg = textwrap.dedent("""
         https://docs.python.org/3/library/pickle.html#object.__getnewargs_ex__
 
     for more information how to make this type serializable.
-    """).lstrip()
+    """
+).lstrip()
 
 
 class StatelessMeta(type):
@@ -353,6 +355,13 @@ decode_allow_functions = (
     np.nanvar,
 )
 
+# Third-party modules whose classes are allowed as ``Kind.Type``, e.g. for
+# ``HierarchicalForecastPredictor(base_model=..., reconciler=...)``.
+decode_allow_type_namespaces = (
+    "statsforecast.models",
+    "hierarchicalforecast.methods",
+)
+
 # Never decoded: these call stored callables, unpickle, eval or run processes.
 decode_deny_prefixes = (
     "gluonts.nursery",
@@ -452,6 +461,7 @@ def _check_class_name(class_name: Any, kind: Any) -> None:
             kind == Kind.Type
             and (
                 class_name in _decode_allow_type_names
+                or _matches(class_name, decode_allow_type_namespaces)
                 # numpy scalar types, e.g. `numpy.float32`
                 or (len(parts) == 2 and parts[0] == "numpy")
             )
@@ -541,7 +551,9 @@ def _is_type_ref_safe(obj: Any, class_name: str) -> bool:
             return True
         if issubclass(obj, (np.generic, np.dtype)):
             return True
-        return _in_allowed_namespace(obj)
+        return _in_allowed_namespace(obj) or _matches(
+            obj.__module__, decode_allow_type_namespaces
+        )
 
     # plain Python functions, e.g. `gluonts.time_feature.hour_of_day`
     if inspect.isfunction(obj):
@@ -637,7 +649,7 @@ def _decode(r: Any, depth: int) -> Any:
         if kind not in (Kind.Type, Kind.Instance, Kind.Stateful):
             raise ValueError(f"Unknown kind {kind}.")
 
-        class_name = r.get("class")
+        class_name = cast(str, r.get("class"))  # checked below
         _check_class_name(class_name, kind)
 
         cls = cast(Any, locate(class_name))

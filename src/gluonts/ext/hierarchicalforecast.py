@@ -150,6 +150,10 @@ def prune_fcst_df(
     return df
 
 
+def _is_class_from(obj: Any, package: str) -> bool:
+    return isinstance(obj, type) and obj.__module__.split(".")[0] == package
+
+
 class HierarchicalForecastPredictor(RepresentablePredictor):
     """
     A predictor that wraps models from the `hierarchicalforecast`_ package.
@@ -215,6 +219,14 @@ class HierarchicalForecastPredictor(RepresentablePredictor):
             assert set([x for values in tags.values() for x in values]) == set(
                 ts_names
             ), "tags and ts_names must have the same set of ts names"
+
+        # both are called with `model_params` / `reconciler_params` here
+        if not _is_class_from(base_model, "statsforecast"):
+            raise ValueError("`base_model` must be a statsforecast model.")
+        if not _is_class_from(reconciler, "hierarchicalforecast"):
+            raise ValueError(
+                "`reconciler` must be a hierarchicalforecast reconciler."
+            )
 
         self.models = [base_model(**model_params)]
         self.hrec = HierarchicalReconciliation(
