@@ -28,6 +28,7 @@ import gluonts
 from gluonts.core import fqname_for
 from gluonts.core.component import equals, from_hyperparameters
 from gluonts.core.serde import dump_json, load_json
+from gluonts.core.serde._base import Kind, _check_class_name
 from gluonts.dataset.common import DataEntry, Dataset
 from gluonts.model.forecast import Forecast
 
@@ -121,6 +122,10 @@ class Predictor:
             with (path / "type.txt").open("r") as fp:
                 tpe_str = fp.readline()
 
+        # check the name before importing it
+        tpe_str = tpe_str.strip()
+        _check_class_name(tpe_str, Kind.Type)
+
         tpe = locate(tpe_str)
         assert tpe is not None, f"Cannot locate {tpe_str}."
         assert isinstance(tpe, type)
@@ -189,7 +194,14 @@ class RepresentablePredictor(Predictor):
     @classmethod
     def deserialize(cls, path: Path) -> "RepresentablePredictor":  # type: ignore
         with (path / "predictor.json").open("r") as fp:
-            return load_json(fp.read())
+            predictor = load_json(fp.read())
+
+        if not isinstance(predictor, cls):
+            raise ValueError(
+                f"{path / 'predictor.json'} does not contain a "
+                f"{fqname_for(cls)}."
+            )
+        return predictor
 
 
 class WorkerError:

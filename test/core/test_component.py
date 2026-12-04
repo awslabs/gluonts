@@ -16,6 +16,10 @@ from typing import Dict, List
 
 from gluonts.core.component import validated
 from gluonts.core.serde import dump_json, load_json
+from gluonts.core import serde
+
+# test classes are user-defined components
+serde.allow_decode_namespace(__name__)
 
 
 class Complex:

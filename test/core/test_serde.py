@@ -13,7 +13,6 @@
 
 import os
 from functools import partial
-from operator import add
 from pathlib import Path
 from typing import NamedTuple
 
@@ -24,6 +23,9 @@ import pytest
 from gluonts.core.component import equals, equals_list
 from gluonts.core import serde
 from gluonts.core.serde._base import MAX_DECODE_DEPTH
+
+# test classes are user-defined components
+serde.allow_decode_namespace(__name__)
 
 
 class Span(NamedTuple):
@@ -110,8 +112,14 @@ def test_string_escape() -> None:
 
 
 def test_serde_fq():
-    add_ = serde.decode(serde.encode(add))
-    assert add_(1, 2) == 3
+    from gluonts.time_feature import hour_of_day
+
+    assert serde.decode(serde.encode(hour_of_day)) is hour_of_day
+
+    # functions outside of GluonTS are not decoded, even if re-exported by it
+    for name in ["_operator.add", "gluonts.itertools.pickle.loads"]:
+        with pytest.raises(ValueError):
+            serde.decode({"__kind__": "type", "class": name})
 
     def foo():
         pass
@@ -240,6 +248,30 @@ def test_decode_rejects_getattr_partial():
                     "system",
                 ],
                 "kwargs": {},
+            }
+        )
+
+
+def test_decode_rejects_callable_holding_dataclass():
+    # `tuple(Map(fn, iterable))` would call `fn` during decoding
+    with pytest.raises(ValueError):
+        serde.decode(
+            {
+                "__kind__": "instance",
+                "class": "builtins.tuple",
+                "args": [
+                    {
+                        "__kind__": "instance",
+                        "class": "gluonts.itertools.Map",
+                        "kwargs": {
+                            "fn": {
+                                "__kind__": "type",
+                                "class": "builtins.len",
+                            },
+                            "iterable": ["ab"],
+                        },
+                    }
+                ],
             }
         )
 

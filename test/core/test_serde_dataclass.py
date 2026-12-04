@@ -16,6 +16,9 @@ from typing import List
 from gluonts.core import serde
 from gluonts.pydantic import BaseModel
 
+# test classes are user-defined components
+serde.allow_decode_namespace(__name__)
+
 
 @serde.dataclass
 class Estimator:
