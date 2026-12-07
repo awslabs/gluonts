@@ -12,6 +12,9 @@
 # permissions and limitations under the License.
 
 import json
+import re
+import threading
+from collections import Counter
 import os
 import sys
 from functools import partial
@@ -28,6 +31,7 @@ from gluonts.core.serde import _base
 from gluonts.core.serde._base import MAX_DECODE_DEPTH, Kind
 from gluonts.model.predictor import Predictor
 from gluonts.model.seasonal_naive import SeasonalNaivePredictor
+from gluonts.time_feature import hour_of_day
 
 # test classes are user-defined components
 serde.allow_decode_namespace(__name__)
@@ -205,8 +209,9 @@ def test_decode_disallow(class_name, kind):
 @pytest.mark.parametrize("name", DISALLOWED_NAMES)
 @pytest.mark.parametrize("kind", ["type", "instance", "stateful"])
 def test_decode_disallow_reexported(name, kind):
-    # the name passes the namespace check, the located object is denied
-    with pytest.raises(ValueError, match="cannot be run"):
+    # the name passes the namespace check, the located object is not defined
+    # in an allowed namespace
+    with pytest.raises(ValueError, match="is not a serde-decodable"):
         serde.decode(
             {"__kind__": kind, "class": f"{__name__}.reexported_{name}"}
         )
@@ -360,11 +365,7 @@ def instance(class_name, args=(), kwargs=None, kind="instance"):
 @pytest.fixture
 def default_namespaces(monkeypatch):
     # only the default namespaces, without the registrations of test modules
-    monkeypatch.setattr(
-        _base,
-        "_decode_allow_namespaces",
-        set(_base._decode_default_namespaces),
-    )
+    monkeypatch.setattr(_base, "_decode_registered_namespaces", Counter())
     monkeypatch.delenv(_base._DECODE_NAMESPACES_ENV, raising=False)
 
 
@@ -420,7 +421,6 @@ def counters():
         "gluonts.itertools.Cached",
         "gluonts.itertools.PickleCached",
         "gluonts.dataset.artificial.recipe.Eval",
-        "gluonts.ext.r_forecast._predictor.RBasePredictor",
         "gluonts.shell.env.TrainEnv",
         "gluonts.shell.util.invoke_with",
     ],
@@ -466,7 +466,7 @@ def test_decode_rejects_type_ref_names(default_namespaces, class_name):
     [
         # objects re-exported by GluonTS modules
         "gluonts.model.predictor.Path",
-        "gluonts.model.predictor.locate",
+        "gluonts.core.serde._base.locate",
         "gluonts.itertools.pickle.loads",
         "gluonts.core.serde._base.inspect",
         # numpy names that are not scalar types
@@ -653,10 +653,6 @@ def test_predictor_deserialize_rejects_invalid_type(tmp_path, type_name):
         ("builtins.eval", "is not a serde-decodable name"),
         (f"{SEASONAL_NAIVE}.__init__", "is not a serde-decodable name"),
         ("gluonts.shell.env.TrainEnv", "cannot be decoded"),
-        (
-            "gluonts.ext.r_forecast._predictor.RBasePredictor",
-            "cannot be decoded",
-        ),
         # located, but not a GluonTS type
         ("numpy.ndarray", "is not a serde-decodable type"),
         ("numpy.asarray", "is not a serde-decodable type"),
@@ -723,10 +719,80 @@ def test_allow_decode_namespace(default_namespaces):
     with pytest.raises(ValueError, match="is not a serde-decodable name"):
         serde.decode(encoded)
 
-    # ... but not if it existed before
+    # default namespaces stay allowed
     with serde.allow_decode_namespace("gluonts"):
         pass
-    assert "gluonts" in _base._decode_allow_namespaces
+    assert "gluonts" in _base._current_namespaces()
+
+
+def test_allow_decode_namespace_is_counted(default_namespaces):
+    encoded = serde.encode(Component(n=3))
+
+    # nested (or concurrent) registrations of the same name
+    with serde.allow_decode_namespace(__name__):
+        with serde.allow_decode_namespace(__name__):
+            pass
+        # the inner exit does not remove the outer registration
+        assert serde.decode(encoded).n == 3
+    with pytest.raises(ValueError, match="is not a serde-decodable name"):
+        serde.decode(encoded)
+
+    # without `with`, the registration is permanent
+    serde.allow_decode_namespace(__name__)
+    assert serde.decode(encoded).n == 3
+
+
+def test_allow_decode_namespace_concurrent(default_namespaces):
+    encoded = serde.encode(Component(n=3))
+    entered = threading.Barrier(2)
+    other_exited = threading.Event()
+
+    def other():
+        with serde.allow_decode_namespace(__name__):
+            entered.wait()
+        other_exited.set()
+
+    thread = threading.Thread(target=other)
+    with serde.allow_decode_namespace(__name__):
+        thread.start()
+        entered.wait()
+        other_exited.wait()
+        assert serde.decode(encoded).n == 3
+    thread.join()
+
+
+def test_rejection_names_namespace_to_allow(default_namespaces):
+    encoded = serde.encode(Component(n=3))
+    with pytest.raises(
+        ValueError,
+        match=re.escape(f"allow_decode_namespace({__name__.split('.')[0]!r})"),
+    ):
+        serde.decode(encoded)
+
+    with pytest.raises(
+        ValueError,
+        match=re.escape("allow_decode_namespace('gluonts.nursery.daf')"),
+    ):
+        serde.decode(type_ref("gluonts.nursery.daf.engine.Trainer"))
+
+    # no suggestion to allow the standard library
+    with pytest.raises(ValueError) as excinfo:
+        serde.decode(type_ref("os.system"))
+    assert "allow_decode_namespace(" not in str(excinfo.value)
+
+
+def test_namespaces_are_read_once_per_decode(default_namespaces, monkeypatch):
+    reads = []
+    getenv = os.environ.get
+
+    def tracking_get(key, *args):
+        if key == _base._DECODE_NAMESPACES_ENV:
+            reads.append(key)
+        return getenv(key, *args)
+
+    monkeypatch.setattr(_base.os.environ, "get", tracking_get)
+    serde.decode(serde.encode([hour_of_day] * 10))
+    assert len(reads) == 1
 
 
 def test_decode_namespaces_env(default_namespaces, monkeypatch):
@@ -762,13 +828,12 @@ def test_allow_decode_namespace_rejects_invalid_names(
         "gluonts.shell.env",
         "gluonts.itertools.Map",
         "gluonts.dataset.artificial.recipe.Eval",
-        "gluonts.ext.r_forecast._predictor.RBasePredictor",
     ],
 )
 def test_allow_decode_namespace_rejects_denied_names(default_namespaces, name):
     with pytest.raises(ValueError, match="cannot be allowed for decoding"):
         serde.allow_decode_namespace(name)
-    assert name not in _base._decode_allow_namespaces
+    assert name not in _base._decode_registered_namespaces
 
 
 @pytest.mark.parametrize(
@@ -787,16 +852,20 @@ def test_decode_namespaces_env_rejects_invalid_names(
         serde.decode(type_ref("gluonts.time_feature.hour_of_day"))
 
 
+def _check(name):
+    _base._check_name(name, Kind.Instance, _base._current_namespaces())
+
+
 def test_nursery_requires_registration(default_namespaces):
     name = "gluonts.nursery.autogluon_tabular.predictor.TabularPredictor"
     other = "gluonts.nursery.daf.engine.Trainer"
 
     for class_name in [name, other]:
         with pytest.raises(ValueError, match="is not a serde-decodable name"):
-            _base._check_class_name(class_name, Kind.Instance)
+            _check(class_name)
 
     with serde.allow_decode_namespace("gluonts.nursery.autogluon_tabular"):
-        _base._check_class_name(name, Kind.Instance)
+        _check(name)
         # registering one nursery module does not allow the others
         with pytest.raises(ValueError, match="is not a serde-decodable name"):
-            _base._check_class_name(other, Kind.Instance)
+            _check(other)

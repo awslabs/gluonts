@@ -66,7 +66,11 @@ class Chain(Transformation):
                 transformations.append(transformation)
 
         self.transformations = transformations
-        self.__init_passed_kwargs__ = {"transformations": transformations}
+
+    @property
+    def __init_passed_kwargs__(self) -> dict:
+        # used by `serde.encode` and `equals`
+        return {"transformations": self.transformations}
 
     def __call__(
         self, data_it: Iterable[DataEntry], is_train: bool

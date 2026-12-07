@@ -18,7 +18,6 @@ import multiprocessing as mp
 import sys
 import traceback
 from pathlib import Path
-from pydoc import locate
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Callable, Iterator, Optional, Dict, Any
 
@@ -27,12 +26,7 @@ import numpy as np
 import gluonts
 from gluonts.core import fqname_for
 from gluonts.core.component import equals, from_hyperparameters
-from gluonts.core.serde import dump_json, load_json
-from gluonts.core.serde._base import (
-    Kind,
-    _check_class_name,
-    _is_type_ref_safe,
-)
+from gluonts.core.serde import decode, dump_json, load_json
 from gluonts.dataset.common import DataEntry, Dataset
 from gluonts.model.forecast import Forecast
 
@@ -131,16 +125,11 @@ class Predictor:
             with (path / "type.txt").open("r") as fp:
                 tpe_str = fp.readline()
 
-        # check the name before importing it, and the located type after
+        # resolved like any serde type reference (checked before importing)
         if not isinstance(tpe_str, str):
             raise ValueError(f"Invalid predictor type {tpe_str!r}.")
-        tpe_str = tpe_str.strip()
-        _check_class_name(tpe_str, Kind.Type)
-
-        tpe = locate(tpe_str)
-        if tpe is None:
-            raise ValueError(f"Cannot locate {tpe_str}.")
-        if not isinstance(tpe, type) or not _is_type_ref_safe(tpe, tpe_str):
+        tpe = decode({"__kind__": "type", "class": tpe_str.strip()})
+        if not isinstance(tpe, type):
             raise ValueError(f"{tpe_str} is not a serde-decodable type.")
 
         # ensure that predictor_cls is a subtype of Predictor

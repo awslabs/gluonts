@@ -15,11 +15,22 @@ import inspect
 import os
 import sys
 import textwrap
+import threading
+from collections import Counter
 from enum import Enum
 from functools import singledispatch, partial
 from pathlib import PurePath
 from pydoc import locate
-from typing import Any, Dict, Iterable, NamedTuple, Set, Tuple, cast
+from typing import (
+    Any,
+    Dict,
+    FrozenSet,
+    Iterable,
+    NamedTuple,
+    Optional,
+    Tuple,
+    cast,
+)
 
 import numpy as np
 import toolz
@@ -28,8 +39,7 @@ from toolz.dicttoolz import valmap
 from gluonts.core import fqname_for
 from gluonts.pydantic import BaseModel
 
-bad_type_msg = textwrap.dedent(
-    """
+bad_type_msg = textwrap.dedent("""
     Cannot serialize type {}. See the documentation of the `encode` and
     `validate` functions at
 
@@ -40,8 +50,7 @@ bad_type_msg = textwrap.dedent(
         https://docs.python.org/3/library/pickle.html#object.__getnewargs_ex__
 
     for more information how to make this type serializable.
-    """
-).lstrip()
+    """).lstrip()
 
 
 class StatelessMeta(type):
@@ -292,33 +301,21 @@ def encode_partial(v: partial) -> Any:
     }
 
 
-decode_disallow = [
-    eval,
-    exec,
-    compile,
-    open,
-    input,
-]
-
 MAX_DECODE_DEPTH = 64
 
 
-# `decode` fails closed: names are checked before `pydoc.locate` imports them,
-# and located objects must be defined (not re-exported) in an allowed module.
+# What `decode` resolves
+# ----------------------
+# 1. Names are checked before `pydoc.locate` imports anything: a name must be
+#    one of the fixed constructors below or lie in an allowed namespace.
+# 2. Located classes and functions must be *defined* in an allowed namespace;
+#    re-exports do not count.
+# 3. `Kind.Instance` / `Kind.Stateful` only instantiate classes that opt into
+#    serde; `Kind.Type` only returns classes, functions and a few fixed values.
 
-# Builtins that `encode` emits directly (tuples/sets, methods via `getattr`,
-# `functools.partial`).
-decode_allow_builtins = frozenset(
-    {tuple, set, frozenset, list, dict, getattr, partial}
-)
-
-# Only built from plain lists/dicts: never iterate decoded objects.
-_decode_containers = (tuple, set, frozenset, list, dict)
-
-# Fully-qualified names of the constructors emitted by the registered `encode`
-# implementations (see serde/np.py, serde/pd.py, mx/serde.py,
-# zebras/_period.py). Backends that add new `encode.register` handlers must add
-# their target here as well.
+# Constructors emitted by the registered `encode` handlers for non-GluonTS
+# types (see serde/np.py, serde/pd.py, mx/serde.py, zebras/_period.py).
+# Backends that add `encode.register` handlers must add their target here.
 decode_allow_fqnames = frozenset(
     {
         "numpy.dtype",
@@ -333,88 +330,74 @@ decode_allow_fqnames = frozenset(
     }
 )
 
-# Types allowed as ``Kind.Type``, in addition to numpy scalar types.
-decode_allow_builtin_types = frozenset(
-    {bool, int, float, complex, str, bytes, tuple, list, dict, set, frozenset}
+# Builtins that `encode` emits directly (tuples/sets, methods via `getattr`,
+# `functools.partial`).
+decode_allow_builtins = frozenset(
+    {tuple, set, frozenset, list, dict, getattr, partial}
 )
+_decode_containers = (tuple, set, frozenset, list, dict)
 
-# Non-GluonTS functions allowed as ``Kind.Type``, e.g. ``agg_fun=np.nanmean``
-# (numpy ufuncs are allowed as well, see `_is_type_ref_safe`).
+# Non-GluonTS values allowed as `Kind.Type` (e.g. `dtype=float`,
+# `agg_fun=np.nanmean`), in addition to numpy scalar types and ufuncs.
 _numpy_reducers = """
     mean nanmean median nanmedian average sum nansum prod nanprod min nanmin
     amin max nanmax amax ptp std nanstd var nanvar
 """.split()
-decode_allow_functions = (toolz.identity,) + tuple(
-    getattr(np, name) for name in _numpy_reducers if hasattr(np, name)
+decode_allow_type_refs = (
+    bool,
+    int,
+    float,
+    complex,
+    str,
+    bytes,
+    tuple,
+    list,
+    dict,
+    set,
+    frozenset,
+    toolz.identity,
+    *(getattr(np, name) for name in _numpy_reducers if hasattr(np, name)),
 )
 
-# Third-party packages whose subclasses of the given base classes are allowed as
-# ``Kind.Type``; registered by the extensions that use them, see
-# `_allow_type_references`.
-_decode_type_bases: Dict[str, Tuple[type, ...]] = {}
-
-# Never decoded: these call stored callables, unpickle, eval or run processes.
-decode_deny_prefixes = (
+# Namespaces resolved by default. AutoGluon saves its time features in models.
+_decode_default_namespaces = (
+    "gluonts",
+    "autogluon.timeseries.utils.datetime.time_features",
+)
+# Not resolved unless registered themselves (unreviewed code); a registered
+# namespace wins over an opt-in prefix of the same or shorter length.
+_decode_opt_in_namespaces = ("gluonts.nursery",)
+# Never resolved (not even as `Kind.Type`), and cannot be allowed: these run
+# processes, `eval` strings, unpickle, or call stored callables.
+decode_deny = (
     "gluonts.shell",
-    "gluonts.ext.r_forecast._predictor.RBasePredictor",
+    "gluonts.dataset.artificial.recipe.Eval",
     "gluonts.itertools.Map",
     "gluonts.itertools.StarMap",
     "gluonts.itertools.Filter",
     "gluonts.itertools.Cached",
     "gluonts.itertools.PickleCached",
-    "gluonts.dataset.artificial.recipe.Eval",
 )
 
-# Only resolved once registered with `allow_decode_namespace` (unreviewed code).
-decode_opt_in_prefixes = ("gluonts.nursery",)
-
-# Plain dataclasses that set `__init_passed_kwargs__` themselves.
-decode_allow_dataclasses = frozenset({"gluonts.transform._base.Chain"})
-
-# Modules whose classes and functions `decode` resolves (extend with
-# `allow_decode_namespace` or the `GLUONTS_DECODE_NAMESPACES` environment
-# variable). AutoGluon saves its time features in predictors.
-_decode_default_namespaces = frozenset(
-    {
-        "gluonts",
-        "autogluon.timeseries.utils.datetime.time_features",
-    }
-)
-_decode_allow_namespaces = set(_decode_default_namespaces)
 _DECODE_NAMESPACES_ENV = "GLUONTS_DECODE_NAMESPACES"
+_decode_namespaces_lock = threading.Lock()
+_decode_registered_namespaces: Counter = Counter()
 
-_HINT = (
-    " Only load models from trusted sources; to load your own components, "
-    "see `gluonts.core.serde.allow_decode_namespace`."
-)
-
-_decode_allow_builtin_names = frozenset(map(fqname_for, decode_allow_builtins))
-_decode_allow_type_names = frozenset(
-    map(fqname_for, decode_allow_builtin_types)
-) | frozenset(map(fqname_for, decode_allow_functions))
+# package -> base classes: subclasses of these defined in the package are
+# allowed as `Kind.Type`. Registered by extensions that take such classes as
+# arguments, see `_allow_type_references`.
+_decode_type_ref_bases: Dict[str, Tuple[type, ...]] = {}
 
 
-class _DecodeNamespace:
-    """Registration returned by `allow_decode_namespace`."""
-
-    def __init__(self, name: str, added: bool) -> None:
-        self.name = name
-        self._added = added
-
-    def __enter__(self) -> "_DecodeNamespace":
-        return self
-
-    def __exit__(self, *exc_info: Any) -> None:
-        if self._added:
-            _decode_allow_namespaces.discard(self.name)
-
-
-def allow_decode_namespace(name: str) -> _DecodeNamespace:
+class allow_decode_namespace:
     """
     Allow :func:`decode` to resolve classes and functions defined in module
-    ``name``, e.g. user-defined components. Only register trusted code.
+    ``name`` (and its submodules), e.g. user-defined components. Only
+    register trusted code.
 
-    Used as a context manager, the registration is removed on exit::
+    The registration is process-wide. Used as a context manager, it is removed
+    again on exit (registrations are counted, so nested or concurrent uses of
+    the same name are fine)::
 
         with serde.allow_decode_namespace("my_project"):
             predictor = Predictor.deserialize(path)
@@ -422,63 +405,30 @@ def allow_decode_namespace(name: str) -> _DecodeNamespace:
     Namespaces can also be listed, comma-separated, in the
     ``GLUONTS_DECODE_NAMESPACES`` environment variable.
     """
-    _validate_namespace(name)
-    added = name not in _decode_allow_namespaces
-    _decode_allow_namespaces.add(name)
-    return _DecodeNamespace(name, added)
 
+    def __init__(self, name: str) -> None:
+        _validate_namespace(name)
+        self.name = name
+        with _decode_namespaces_lock:
+            _decode_registered_namespaces[name] += 1
 
-def _validate_namespace(name: Any) -> None:
-    if not isinstance(name, str) or (
-        name != "__main__"
-        and any(not part or part.startswith("__") for part in name.split("."))
-    ):
-        raise ValueError(f"Invalid namespace {name!r}.")
-    if name.split(".")[0] in sys.stdlib_module_names or _matches(
-        name, decode_deny_prefixes
-    ):
-        raise ValueError(f"Namespace {name!r} cannot be allowed for decoding.")
+    def __enter__(self) -> "allow_decode_namespace":
+        return self
 
-
-def _allowed_namespaces() -> Set[str]:
-    namespaces = set(_decode_allow_namespaces)
-    for name in os.environ.get(_DECODE_NAMESPACES_ENV, "").split(","):
-        name = name.strip()
-        if name:
-            _validate_namespace(name)
-            namespaces.add(name)
-    return namespaces
-
-
-def _is_allowed_name(name: str) -> bool:
-    """Whether ``name`` (a module or object path) is in an allowed module."""
-    allowed = _allowed_namespaces()
-    if not _matches(name, allowed):
-        return False
-    if _matches(name, decode_opt_in_prefixes):
-        # needs its own registration, e.g. `gluonts.nursery.my_model`
-        return any(
-            _matches(namespace, decode_opt_in_prefixes)
-            and _matches(name, [namespace])
-            for namespace in allowed
-        )
-    return True
+    def __exit__(self, *exc_info: Any) -> None:
+        with _decode_namespaces_lock:
+            _decode_registered_namespaces[self.name] -= 1
+            if _decode_registered_namespaces[self.name] <= 0:
+                del _decode_registered_namespaces[self.name]
 
 
 def _allow_type_references(package: str, *bases: type) -> None:
     """
-    Allow subclasses of ``bases`` defined in ``package`` as ``Kind.Type``; used
-    by extensions that take such classes as arguments.
+    Allow subclasses of ``bases`` defined in ``package`` as ``Kind.Type``; for
+    extensions that take such classes as arguments.
     """
-    _decode_type_bases[package] = _decode_type_bases.get(package, ()) + bases
-
-
-def _type_bases_for(name: str) -> Tuple[type, ...]:
-    return tuple(
-        base
-        for package, bases in _decode_type_bases.items()
-        if _matches(name, [package])
-        for base in bases
+    _decode_type_ref_bases[package] = (
+        _decode_type_ref_bases.get(package, ()) + bases
     )
 
 
@@ -486,7 +436,59 @@ def _matches(name: str, prefixes: Iterable[str]) -> bool:
     return any(name == p or name.startswith(p + ".") for p in prefixes)
 
 
-def _qualified_name(obj: Any) -> Any:
+def _longest_match(name: str, prefixes: Iterable[str]) -> int:
+    return max(
+        (len(p) for p in prefixes if _matches(name, [p])),
+        default=-1,
+    )
+
+
+def _is_dotted_name(name: Any) -> bool:
+    """Dotted identifiers without dunder parts, except a leading `__main__`."""
+    if not isinstance(name, str) or not name:
+        return False
+    parts = name.split(".")
+    return all(
+        part.isidentifier()
+        and (not part.startswith("__") or (i == 0 and part == "__main__"))
+        for i, part in enumerate(parts)
+    )
+
+
+def _validate_namespace(name: Any) -> None:
+    if not _is_dotted_name(name):
+        raise ValueError(f"Invalid namespace {name!r}.")
+    if name.split(".")[0] in sys.stdlib_module_names or _matches(
+        name, decode_deny
+    ):
+        raise ValueError(f"Namespace {name!r} cannot be allowed for decoding.")
+
+
+def _current_namespaces() -> FrozenSet[str]:
+    """Snapshot of the allowed namespaces, taken once per `decode` call."""
+    env = [
+        name.strip()
+        for name in os.environ.get(_DECODE_NAMESPACES_ENV, "").split(",")
+        if name.strip()
+    ]
+    for name in env:
+        _validate_namespace(name)
+    with _decode_namespaces_lock:
+        registered = set(_decode_registered_namespaces)
+    return frozenset(_decode_default_namespaces) | registered | set(env)
+
+
+def _in_namespaces(name: str, namespaces: FrozenSet[str]) -> bool:
+    """Whether ``name`` (a module or object path) is in an allowed module."""
+    if _matches(name, decode_deny):
+        return False
+    allowed = _longest_match(name, namespaces)
+    return allowed >= 0 and allowed >= _longest_match(
+        name, _decode_opt_in_namespaces
+    )
+
+
+def _qualified_name(obj: Any) -> Optional[str]:
     module = getattr(obj, "__module__", None)
     qualname = getattr(obj, "__qualname__", None)
     if isinstance(module, str) and isinstance(qualname, str):
@@ -494,156 +496,119 @@ def _qualified_name(obj: Any) -> Any:
     return None
 
 
-def _in_allowed_namespace(obj: Any) -> bool:
-    """Whether ``obj`` is defined (not re-exported) in an allowed module."""
-    module = getattr(obj, "__module__", None)
-    return isinstance(module, str) and _is_allowed_name(module)
-
-
-def _is_denied(obj: Any, class_name: str) -> bool:
-    if _matches(class_name, decode_deny_prefixes):
-        return True
-    if any(obj is disallowed for disallowed in decode_disallow):
-        return True
+def _defined_in(obj: Any, namespaces: FrozenSet[str]) -> bool:
+    """Whether ``obj`` is defined (not just re-exported) in ``namespaces``."""
     name = _qualified_name(obj)
-    return name is not None and _matches(name, decode_deny_prefixes)
+    return name is not None and _in_namespaces(name, namespaces)
 
 
-def _check_class_name(class_name: Any, kind: Any) -> None:
-    """Reject names that `encode` would not produce, before importing them."""
-    if not isinstance(class_name, str) or not class_name:
-        raise ValueError(f"Invalid class name {class_name!r}.")
-
-    parts = class_name.split(".")
-    # no dunder traversal (`__init__`, ...), except a leading `__main__`
-    if any(
-        not part
-        or (part.startswith("__") and not (i == 0 and part == "__main__"))
-        for i, part in enumerate(parts)
+def _hint(name: str) -> str:
+    hint = " Only load models from trusted sources."
+    parts = name.split(".")
+    if _matches(name, _decode_opt_in_namespaces):
+        namespace = ".".join(parts[:3])
+    else:
+        namespace = parts[0]
+    if namespace in sys.stdlib_module_names or _matches(
+        namespace, decode_deny
     ):
-        raise ValueError(f"{class_name} is not a serde-decodable name.")
+        return hint
+    return (
+        hint + f" To load components from {namespace!r}, first call "
+        f"`gluonts.core.serde.allow_decode_namespace({namespace!r})`."
+    )
 
-    if _matches(class_name, decode_deny_prefixes):
-        raise ValueError(f"{class_name} cannot be decoded.")
+
+_decode_allow_builtin_names = frozenset(map(fqname_for, decode_allow_builtins))
+_decode_allow_type_ref_names = frozenset(
+    filter(None, map(_qualified_name, decode_allow_type_refs))
+) | frozenset(map(fqname_for, decode_allow_type_refs))
+
+
+def _check_name(name: Any, kind: Kind, namespaces: FrozenSet[str]) -> None:
+    """Reject names that `encode` would not produce, before importing them."""
+    if not isinstance(name, str) or not name:
+        raise ValueError(f"Invalid class name {name!r}.")
+    if not _is_dotted_name(name):
+        raise ValueError(f"{name} is not a serde-decodable name.")
+    if _matches(name, decode_deny):
+        raise ValueError(f"{name} cannot be decoded.")
 
     if (
-        class_name in decode_allow_fqnames
-        or class_name in _decode_allow_builtin_names
-        or _is_allowed_name(class_name)
-        or (kind == Kind.Instance and parts[0] == "pathlib")
-        or (
-            kind == Kind.Type
-            and (
-                class_name in _decode_allow_type_names
-                or _matches(class_name, _decode_type_bases)
-                # numpy scalar types, e.g. `numpy.float32`
-                or (len(parts) == 2 and parts[0] == "numpy")
-            )
-        )
+        name in decode_allow_fqnames
+        or name in _decode_allow_builtin_names
+        or _in_namespaces(name, namespaces)
+    ):
+        return
+    if kind == Kind.Instance and name.split(".")[0] == "pathlib":
+        return
+    if kind == Kind.Type and (
+        name in _decode_allow_type_ref_names
+        # numpy scalar types and ufuncs, e.g. `numpy.float32`
+        or (name.startswith("numpy.") and name.count(".") == 1)
+        or _matches(name, _decode_type_ref_bases)
     ):
         return
 
-    raise ValueError(f"{class_name} is not a serde-decodable name." + _HINT)
+    raise ValueError(f"{name} is not a serde-decodable name." + _hint(name))
 
 
-def _is_decode_safe(cls: Any, class_name: str) -> bool:
-    """
-    Whether ``cls`` (located from ``class_name``) is a type that
-    :func:`decode` should instantiate. Only targets that :func:`encode` is
-    known to produce are allowed.
-    """
-    if _is_denied(cls, class_name):
-        return False
+def _opts_into_serde(cls: type) -> bool:
+    """Whether ``cls`` declares one of the encodings `encode` supports."""
+    return (
+        issubclass(cls, (Stateless, Stateful, BaseModel))
+        # NamedTuple
+        or (issubclass(cls, tuple) and hasattr(cls, "_fields"))
+        # `@validated` attaches the pydantic model to `__init__`
+        or getattr(cls.__init__, "Model", None) is not None
+        # `serde.dataclass` classes are pydantic dataclasses
+        or hasattr(cls, "__pydantic_model__")
+        or hasattr(cls, "__pydantic_fields__")
+        # classes that define the encode protocol themselves
+        or hasattr(cls, "__init_passed_kwargs__")
+        or hasattr(cls, "__getnewargs_ex__")
+    )
 
-    if class_name in decode_allow_fqnames:
+
+def _is_decode_safe(cls: Any, name: str, namespaces: FrozenSet[str]) -> bool:
+    """Whether :func:`decode` may instantiate ``cls``."""
+    if name in decode_allow_fqnames:
         return True
-
     if any(cls is allowed for allowed in decode_allow_builtins):
         return True
-
-    # everything else `encode` emits as an instance is a class
     if not isinstance(cls, type):
         return False
-
     if issubclass(cls, PurePath):
         return cls.__module__.split(".")[0] == "pathlib"
-
-    if not _in_allowed_namespace(cls):
-        return False
-
-    # classes that explicitly opt into serde
-    if issubclass(cls, (Stateless, Stateful, BaseModel)):
-        return True
-
-    # NamedTuple subclasses, encoded as instances
-    if (
-        issubclass(cls, tuple)
-        and hasattr(cls, "_fields")
-        and hasattr(cls, "_make")
-    ):
-        return True
-
-    # `@validated` classes carry the pydantic model on their wrapped __init__;
-    # this marker is attached at import time (see component.validated).
-    if getattr(cls.__init__, "Model", None) is not None:
-        return True
-
-    # `serde.dataclass` classes are turned into pydantic dataclasses at import
-    # time, which attach this marker (see serde._dataclass).
-    if hasattr(cls, "__pydantic_model__") or hasattr(
-        cls, "__pydantic_fields__"
-    ):
-        return True
-
-    # classes that expose their init kwargs, or are reconstructable via the
-    # pickle `__getnewargs_ex__` protocol -- both are encoding paths `encode`
-    # relies on for such types
-    if hasattr(cls, "__init_passed_kwargs__") or hasattr(
-        cls, "__getnewargs_ex__"
-    ):
-        return True
-
-    return _qualified_name(cls) in decode_allow_dataclasses
+    return _defined_in(cls, namespaces) and _opts_into_serde(cls)
 
 
-def _is_type_ref_safe(obj: Any, class_name: str) -> bool:
+def _is_type_ref_safe(obj: Any, name: str, namespaces: FrozenSet[str]) -> bool:
     """Whether :func:`decode` may return ``obj`` for ``Kind.Type``."""
-    if _is_denied(obj, class_name):
-        return False
-
-    if class_name in decode_allow_fqnames:
+    if name in decode_allow_fqnames:
         return True
-
-    if any(obj is allowed for allowed in decode_allow_functions):
+    if any(obj is allowed for allowed in decode_allow_type_refs):
         return True
-
-    if isinstance(obj, type):
-        if any(obj is allowed for allowed in decode_allow_builtin_types):
-            return True
-        if issubclass(obj, (np.generic, np.dtype)):
-            return True
-        bases = _type_bases_for(class_name)
-        return _in_allowed_namespace(obj) or (
-            bool(bases) and issubclass(obj, bases)
-        )
-
     if isinstance(obj, np.ufunc):
         return True
-
+    if isinstance(obj, type):
+        if issubclass(obj, (np.generic, np.dtype)):
+            return True
+        for package, bases in _decode_type_ref_bases.items():
+            if _matches(name, [package]) and issubclass(obj, bases):
+                return _matches(obj.__module__, [package])
+        return _defined_in(obj, namespaces)
     # plain Python functions, e.g. `gluonts.time_feature.hour_of_day`
-    if inspect.isfunction(obj):
-        return _in_allowed_namespace(obj)
-
-    return False
+    return inspect.isfunction(obj) and _defined_in(obj, namespaces)
 
 
-def _check_partial(args: Any) -> None:
+def _check_partial(args: Any, namespaces: FrozenSet[str]) -> None:
     if not args:
         raise ValueError("functools.partial requires a target.")
     target = args[0]
     target_name = _qualified_name(target) or repr(target)
     if any(target is t for t in (partial, getattr)) or not _is_decode_safe(
-        target, target_name
+        target, target_name, namespaces
     ):
         raise ValueError(
             f"{target_name} cannot be used as a partial target during "
@@ -709,14 +674,17 @@ def decode(r: Any) -> Any:
     encode
         Inverse function.
     """
-    return _decode(r, 0)
+    return _decode(r, 0, _current_namespaces())
 
 
-def _decode(r: Any, depth: int) -> Any:
+def _decode(r: Any, depth: int, namespaces: FrozenSet[str]) -> Any:
     if depth > MAX_DECODE_DEPTH:
         raise ValueError(
             f"Maximum serde decoding depth of {MAX_DECODE_DEPTH} exceeded."
         )
+
+    def recurse(value: Any) -> Any:
+        return _decode(value, depth + 1, namespaces)
 
     # structural recursion over the possible shapes of r
     if isinstance(r, dict) and "__kind__" in r:
@@ -724,31 +692,26 @@ def _decode(r: Any, depth: int) -> Any:
         if kind not in (Kind.Type, Kind.Instance, Kind.Stateful):
             raise ValueError(f"Unknown kind {kind}.")
 
-        class_name = cast(str, r.get("class"))  # checked below
-        _check_class_name(class_name, kind)
-
-        cls = cast(Any, locate(class_name))
-
+        name = cast(str, r.get("class"))  # checked by `_check_name`
+        _check_name(name, kind, namespaces)
+        cls = cast(Any, locate(name))
         if cls is None:
-            raise ValueError(f"Cannot locate {class_name}.")
-        if any(cls is disallowed for disallowed in decode_disallow):
-            raise ValueError(f"{class_name} cannot be run.")
+            raise ValueError(f"Cannot locate {name}.")
 
         if kind == Kind.Type:
             # `Kind.Type` returns the located object without calling it.
-            if not _is_type_ref_safe(cls, class_name):
+            if not _is_type_ref_safe(cls, name, namespaces):
                 raise ValueError(
-                    f"{class_name} is not a serde-decodable type reference."
-                    + _HINT
+                    f"{name} is not a serde-decodable type reference."
+                    + _hint(name)
                 )
             return cls
 
-        # `Kind.Instance` and `Kind.Stateful` both instantiate `cls`, so it is
-        # restricted to the types `encode` can produce.
-        if not _is_decode_safe(cls, class_name):
+        # `Kind.Instance` and `Kind.Stateful` both instantiate `cls`.
+        if not _is_decode_safe(cls, name, namespaces):
             raise ValueError(
-                f"{class_name} is not a serde-decodable type and "
-                "cannot be instantiated during decoding." + _HINT
+                f"{name} is not a serde-decodable type and cannot be "
+                "instantiated during decoding." + _hint(name)
             )
 
         # `encode` only emits `Stateful` subclasses, never the base class
@@ -757,14 +720,14 @@ def _decode(r: Any, depth: int) -> Any:
             and issubclass(cls, Stateful)
             and cls is not Stateful
         ):
-            raise ValueError(f"{class_name} is not a serde.Stateful type.")
+            raise ValueError(f"{name} is not a serde.Stateful type.")
 
-        args = _decode(r.get("args", []), depth + 1)
-        kwargs = _decode(r.get("kwargs", {}), depth + 1)
+        args = recurse(r.get("args", []))
+        kwargs = recurse(r.get("kwargs", {}))
 
         if kind == Kind.Instance:
             if cls is partial:
-                _check_partial(args)
+                _check_partial(args, namespaces)
             elif cls is getattr:
                 return _decode_getattr(args, kwargs)
             elif any(cls is c for c in _decode_containers):
@@ -777,9 +740,9 @@ def _decode(r: Any, depth: int) -> Any:
         return obj
 
     if isinstance(r, dict):
-        return valmap(lambda value: _decode(value, depth + 1), r)
+        return valmap(recurse, r)
 
     if isinstance(r, list):
-        return [_decode(value, depth + 1) for value in r]
+        return [recurse(value) for value in r]
 
     return r
