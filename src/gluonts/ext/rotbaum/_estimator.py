@@ -11,11 +11,23 @@
 # express or implied. See the License for the specific language governing
 # permissions and limitations under the License.
 
+from typing import Any
+
+from gluonts.core import fqname_for
 from gluonts.core.component import validated
+from gluonts.core.serde._base import _is_decode_safe
 from gluonts.dataset.common import Dataset
 from gluonts.model.estimator import Estimator, Predictor
 
 from ._predictor import TreePredictor
+
+
+def _is_decodable_predictor(cls: Any) -> bool:
+    return (
+        isinstance(cls, type)
+        and issubclass(cls, Predictor)
+        and _is_decode_safe(cls, fqname_for(cls))
+    )
 
 
 class ThirdPartyEstimator(Estimator):
@@ -27,13 +39,21 @@ class ThirdPartyEstimator(Estimator):
     Parameters
     ----------
     predictor_cls
-        `Predictor` class to instantiate.
+        `Predictor` class to instantiate. Must be a class that `serde.decode`
+        can instantiate, e.g. a `@validated` predictor from GluonTS or from a
+        namespace registered with `serde.allow_decode_namespace`.
     **kwargs
         Keyword arguments to pass to the predictor constructor.
     """
 
     @validated()
     def __init__(self, predictor_cls: type, **kwargs) -> None:
+        # `predictor_cls` is called with arbitrary kwargs, so only allow the
+        # predictors that `serde.decode` would instantiate itself
+        if not _is_decodable_predictor(predictor_cls):
+            raise ValueError(
+                "`predictor_cls` must be a serde-decodable Predictor class."
+            )
         self.predictor = predictor_cls(**kwargs)
 
     def train(

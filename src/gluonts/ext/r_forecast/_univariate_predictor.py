@@ -85,6 +85,14 @@ class RForecastPredictor(RBasePredictor):
         save_info: bool = False,
         params: Dict = dict(),
     ) -> None:
+        # checked before R is initialized; `method_name` is looked up as an R
+        # global and called
+        if method_name not in SUPPORTED_UNIVARIATE_METHODS:
+            raise ValueError(
+                f"method {method_name!r} is not supported, please "
+                f"use one of {SUPPORTED_UNIVARIATE_METHODS}"
+            )
+
         super().__init__(
             freq=freq,
             prediction_length=prediction_length,
@@ -92,10 +100,6 @@ class RForecastPredictor(RBasePredictor):
             trunc_length=trunc_length,
             save_info=save_info,
             r_file_prefix="univariate",
-        )
-        assert method_name in SUPPORTED_UNIVARIATE_METHODS, (
-            f"method {method_name} is not supported please "
-            f"use one of {SUPPORTED_UNIVARIATE_METHODS}"
         )
 
         self.method_name = method_name
