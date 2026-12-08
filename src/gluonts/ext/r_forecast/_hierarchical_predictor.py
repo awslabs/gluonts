@@ -112,6 +112,14 @@ class RHierarchicalForecastPredictor(RBasePredictor):
         numcores: Optional[int] = None,
         params: Optional[Dict] = None,
     ) -> None:
+        # checked before R is initialized; `method_name` is looked up as an R
+        # global and called
+        if method_name not in SUPPORTED_HIERARCHICAL_METHODS:
+            raise ValueError(
+                f"method {method_name!r} is not supported, please "
+                f"use one of {SUPPORTED_HIERARCHICAL_METHODS}"
+            )
+
         super().__init__(
             freq=freq,
             prediction_length=prediction_length,
@@ -119,11 +127,6 @@ class RHierarchicalForecastPredictor(RBasePredictor):
             trunc_length=trunc_length,
             save_info=save_info,
             r_file_prefix="hierarchical",
-        )
-
-        assert method_name in SUPPORTED_HIERARCHICAL_METHODS, (
-            f"method {method_name} is not supported please "
-            f"use one of {SUPPORTED_HIERARCHICAL_METHODS}"
         )
 
         self.method_name = method_name

@@ -315,6 +315,8 @@ class NumpyFunc(Lifted):
         func_args: Tuple[Any, ...],
         func_kwargs: Dict[str, Any],
     ):
+        if func not in _NUMPY_FUNC_NAMES:
+            raise ValueError(f"Unsupported numpy function {func!r}.")
         self.func: Callable = locate(f"numpy.{func}")  # type: ignore
         self.func_args = func_args
         self.func_kwargs = func_kwargs

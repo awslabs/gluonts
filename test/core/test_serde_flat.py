@@ -15,6 +15,9 @@ from gluonts.core import serde
 from gluonts.core.component import equals
 from gluonts.pydantic import BaseModel
 
+# test classes are user-defined components
+serde.allow_decode_namespace(__name__)
+
 
 class A(BaseModel):
     value: int

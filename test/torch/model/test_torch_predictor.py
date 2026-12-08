@@ -21,7 +21,11 @@ from gluonts.core.component import validated
 from gluonts.dataset.field_names import FieldName
 from gluonts.model.predictor import Predictor
 from gluonts.torch.model.predictor import PyTorchPredictor
+from gluonts.core import serde
 from gluonts.transform import InstanceSplitter, TestSplitSampler
+
+# test classes are user-defined components
+serde.allow_decode_namespace(__name__)
 
 
 class RandomNetwork(nn.Module):

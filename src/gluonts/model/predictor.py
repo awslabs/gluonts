@@ -28,6 +28,11 @@ import gluonts
 from gluonts.core import fqname_for
 from gluonts.core.component import equals, from_hyperparameters
 from gluonts.core.serde import dump_json, load_json
+from gluonts.core.serde._base import (
+    Kind,
+    _check_class_name,
+    _is_type_ref_safe,
+)
 from gluonts.dataset.common import DataEntry, Dataset
 from gluonts.model.forecast import Forecast
 
@@ -99,6 +104,11 @@ class Predictor:
            model file can cause unexpected objects to be constructed at
            load time.
 
+        Only GluonTS types are resolved by default. Models that contain
+        user-defined components (e.g. own ``@validated`` classes, or
+        functions passed as arguments) need their package to be registered
+        first, see :func:`gluonts.core.serde.allow_decode_namespace`.
+
         Parameters
         ----------
         path
@@ -121,9 +131,17 @@ class Predictor:
             with (path / "type.txt").open("r") as fp:
                 tpe_str = fp.readline()
 
+        # check the name before importing it, and the located type after
+        if not isinstance(tpe_str, str):
+            raise ValueError(f"Invalid predictor type {tpe_str!r}.")
+        tpe_str = tpe_str.strip()
+        _check_class_name(tpe_str, Kind.Type)
+
         tpe = locate(tpe_str)
-        assert tpe is not None, f"Cannot locate {tpe_str}."
-        assert isinstance(tpe, type)
+        if tpe is None:
+            raise ValueError(f"Cannot locate {tpe_str}.")
+        if not isinstance(tpe, type) or not _is_type_ref_safe(tpe, tpe_str):
+            raise ValueError(f"{tpe_str} is not a serde-decodable type.")
 
         # ensure that predictor_cls is a subtype of Predictor
         if not issubclass(tpe, Predictor):
@@ -189,7 +207,14 @@ class RepresentablePredictor(Predictor):
     @classmethod
     def deserialize(cls, path: Path) -> "RepresentablePredictor":  # type: ignore
         with (path / "predictor.json").open("r") as fp:
-            return load_json(fp.read())
+            predictor = load_json(fp.read())
+
+        if not isinstance(predictor, cls):
+            raise ValueError(
+                f"{path / 'predictor.json'} does not contain a "
+                f"{fqname_for(cls)}."
+            )
+        return predictor
 
 
 class WorkerError:

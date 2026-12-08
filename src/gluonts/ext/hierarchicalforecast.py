@@ -11,16 +11,20 @@
 # express or implied. See the License for the specific language governing
 # permissions and limitations under the License.
 
+import numbers
 from typing import List, Optional, Union, Any, Dict
 
 import numpy as np
 import pandas as pd
 
 from statsforecast import StatsForecast
+from statsforecast.models import _TS
 from hierarchicalforecast.core import HierarchicalReconciliation
 from hierarchicalforecast.core import _build_fn_name
+from hierarchicalforecast.methods import HReconciler
 
 from gluonts.core.component import validated
+from gluonts.core.serde._base import _allow_type_references
 from gluonts.dataset import DataEntry
 from gluonts.dataset.util import forecast_start
 from gluonts.model.predictor import RepresentablePredictor
@@ -150,6 +154,28 @@ def prune_fcst_df(
     return df
 
 
+# `base_model` and `reconciler` are saved as type references
+_allow_type_references("statsforecast", _TS)
+_allow_type_references("hierarchicalforecast", HReconciler)
+
+
+def _is_subclass(obj: Any, base: type) -> bool:
+    return isinstance(obj, type) and issubclass(obj, base)
+
+
+def _is_primitive(value: Any) -> bool:
+    if value is None or isinstance(value, (str, numbers.Number, np.generic)):
+        return True
+    if isinstance(value, (list, tuple)):
+        return all(map(_is_primitive, value))
+    if isinstance(value, dict):
+        return all(
+            isinstance(key, str) and _is_primitive(item)
+            for key, item in value.items()
+        )
+    return False
+
+
 class HierarchicalForecastPredictor(RepresentablePredictor):
     """
     A predictor that wraps models from the `hierarchicalforecast`_ package.
@@ -215,6 +241,21 @@ class HierarchicalForecastPredictor(RepresentablePredictor):
             assert set([x for values in tags.values() for x in values]) == set(
                 ts_names
             ), "tags and ts_names must have the same set of ts names"
+
+        # both are called with `model_params` / `reconciler_params` here
+        if not _is_subclass(base_model, _TS):
+            raise ValueError("`base_model` must be a statsforecast model.")
+        if not _is_subclass(reconciler, HReconciler):
+            raise ValueError(
+                "`reconciler` must be a hierarchicalforecast reconciler."
+            )
+        if not (
+            _is_primitive(model_params) and _is_primitive(reconciler_params)
+        ):
+            raise ValueError(
+                "`model_params` and `reconciler_params` may only contain "
+                "strings, numbers, None, and lists or dicts of those."
+            )
 
         self.models = [base_model(**model_params)]
         self.hrec = HierarchicalReconciliation(
