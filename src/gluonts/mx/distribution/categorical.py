@@ -11,7 +11,7 @@
 # express or implied. See the License for the specific language governing
 # permissions and limitations under the License.
 
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 import mxnet as mx
 import numpy as np
@@ -32,14 +32,26 @@ class Categorical(Distribution):
     log_probs
         Tensor containing log probabilities of the individual categories, of
         shape `(*batch_shape, num_cats)`.
+    num_cats
+        Number of categories. If ``None`` (the default) it is inferred from
+        ``log_probs.shape[-1]``, which only works for ``NDArray`` inputs;
+        under hybridization ``log_probs`` is a symbol and the count must be
+        provided explicitly.
     F
     """
 
     @validated()
-    def __init__(self, log_probs: Tensor) -> None:
+    def __init__(
+        self, log_probs: Tensor, num_cats: Optional[int] = None
+    ) -> None:
         super().__init__()
         self.log_probs = log_probs
-        self.num_cats = self.log_probs.shape[-1]
+        if num_cats is None:
+            # Only works for NDArray (imperative mode); under hybridization
+            # ``log_probs`` is a symbol with no ``.shape``, so callers such as
+            # ``CategoricalOutput`` must pass ``num_cats`` explicitly.
+            num_cats = self.log_probs.shape[-1]
+        self.num_cats = num_cats
         self.cats = self.F.arange(self.num_cats)
         self._probs = None
 
@@ -117,7 +129,7 @@ class CategoricalOutput(DistributionOutput):
     def distribution(
         self, distr_args, loc=None, scale=None, **kwargs
     ) -> Distribution:
-        distr = Categorical(distr_args)
+        distr = Categorical(distr_args, num_cats=self.num_cats)
         return distr
 
     @property

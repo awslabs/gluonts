@@ -17,7 +17,11 @@ import numpy as np
 import pytest
 
 from gluonts.mx import DeepAREstimator
-from gluonts.mx.distribution import PiecewiseLinearOutput, StudentTOutput
+from gluonts.mx.distribution import (
+    CategoricalOutput,
+    PiecewiseLinearOutput,
+    StudentTOutput,
+)
 from gluonts.mx.trainer import Trainer
 
 from gluonts.testutil.dummy_datasets import make_dummy_datasets_with_features
@@ -124,4 +128,18 @@ def test_deepar_smoke(
     predictor = estimator.train(dataset_train)
     forecasts = list(predictor.predict(dataset_test))
     assert all([forecast.samples.dtype == dtype for forecast in forecasts])
+    assert len(forecasts) == len(dataset_test)
+
+
+def test_deepar_categorical_smoke():
+    # Regression test for https://github.com/awslabs/gluonts/issues/3201:
+    # training with CategoricalOutput used to crash once the training network
+    # was hybridized with "'Symbol' object has no attribute 'shape'".
+    estimator = DeepAREstimator(
+        **common_estimator_hps,
+        distr_output=CategoricalOutput(num_cats=10),
+    )
+    dataset_train, dataset_test = make_dummy_datasets_with_features()
+    predictor = estimator.train(dataset_train)
+    forecasts = list(predictor.predict(dataset_test))
     assert len(forecasts) == len(dataset_test)

@@ -378,3 +378,35 @@ def test_cdf(distr_class, params, serialize_fn) -> None:
         test_output_quantile[distr_name]["cdf"].asnumpy(),
         atol=1e-11,
     )
+
+
+def test_categorical_hybridize() -> None:
+    # Regression test for https://github.com/awslabs/gluonts/issues/3201:
+    # under hybridization ``log_probs`` is an ``mxnet.symbol.Symbol``, which
+    # has no ``.shape``, so ``Categorical`` must be told the number of
+    # categories explicitly instead of reading it off the tensor shape.
+    from gluonts.mx.distribution import CategoricalOutput
+
+    num_cats = 7
+
+    class CategoricalBlock(mx.gluon.HybridBlock):
+        # mirrors the hybridized training path that triggered the crash:
+        # distr_output.distribution(...).log_prob(target)
+        def hybrid_forward(self, F, log_probs, x):
+            distr = CategoricalOutput(num_cats=num_cats).distribution(
+                log_probs
+            )
+            return distr.log_prob(x)
+
+    block = CategoricalBlock()
+    block.hybridize()
+
+    log_probs = (
+        mx.nd.array([[0.1, 0.2, 0.1, 0.2, 0.1, 0.2, 0.1]])
+        .log()
+        .repeat(axis=0, repeats=2)
+    )
+    x = mx.nd.array([1, 4])
+    out = block(log_probs, x)
+    assert out.shape == (2,)
+    assert np.isfinite(out.asnumpy()).all()
