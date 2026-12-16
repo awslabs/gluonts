@@ -65,7 +65,7 @@ def print_dicts(*dicts):
 
 ## Data Generation Recipes
 
-To generate realistic artificial data, we describe the data generation process through a symbolic graph (this is akin to how mxnet symbol graphs work).
+To generate realistic artificial data, we describe the data generation process through a symbolic graph.
 
 Your graph can contain python values as well as operators that correspond to random variables or random processes. The output of a recipe can be a list, dictionary or a value:
 
