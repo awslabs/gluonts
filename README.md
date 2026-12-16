@@ -16,7 +16,7 @@ based on [PyTorch](https://pytorch.org).
 
 ## Installation
 
-GluonTS requires Python 3.10 to 3.14. We recommend using
+GluonTS requires Python 3.11 to 3.14. We recommend using
 [uv](https://github.com/astral-sh/uv) for managing environments:
 
 ```bash
