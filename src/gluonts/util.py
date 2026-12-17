@@ -18,6 +18,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar
 
+import numpy as np
+
 T = TypeVar("T")
 
 
@@ -70,6 +72,22 @@ else:
         introduced in Python 3.8.
         """
         return property(lru_cache(1)(method))
+
+
+def pad_axis(
+    a: np.ndarray, *, axis: int = 0, left: int = 0, right: int = 0, value=0
+) -> np.ndarray:
+    """Similar to ``np.pad``, but pads only a single axis using `left` and
+    `right` parameters.
+    ::
+        >>> pad_axis([1, 2, 3, 4], left=2, right=3)
+        array([0, 0, 1, 2, 3, 4, 0, 0, 0])
+    """
+    a = np.array(a)
+
+    pad_width = [(0, 0)] * a.ndim
+    pad_width[axis] = (left, right)
+    return np.pad(a, pad_width, constant_values=value)
 
 
 def will_extractall_into(tar: tarfile.TarFile, path: Path) -> None:

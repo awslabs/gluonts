@@ -146,16 +146,24 @@ def test_np_str_dtype():
     serde.decode(serde.encode(a.dtype)) == a.dtype
 
 
-def test_serde_init_passed_kwargs():
-    # classes encoded via `__init_passed_kwargs__` (e.g. zebras periods) must
-    # round-trip through the allowlist
-    from gluonts import zebras as zb
+class InitPassedKwargs:
+    def __init__(self, a, b):
+        self.a = a
+        self.b = b
 
-    for obj in [
-        zb.period("2021-01-01", "D"),
-        zb.periods("2021-01-01", "D", 10),
-    ]:
-        assert serde.decode(serde.encode(obj)) == obj
+    @property
+    def __init_passed_kwargs__(self):
+        return {"a": self.a, "b": self.b}
+
+    def __eq__(self, other):
+        return (self.a, self.b) == (other.a, other.b)
+
+
+def test_serde_init_passed_kwargs():
+    # classes encoded via `__init_passed_kwargs__` must round-trip through the
+    # allowlist
+    obj = InitPassedKwargs(1, [2, 3])
+    assert serde.decode(serde.encode(obj)) == obj
 
 
 def test_serde_dataclass_instance():
