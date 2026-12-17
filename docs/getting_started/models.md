@@ -18,6 +18,35 @@ NaiveSeasonal<br>[Hyndman et al. 2018][Hyndman2018]          | Local        | Un
 Naive2<br>[Makridakis et al. 1998][Makridakis1998]           | Local        | Univariate               | - | [Numpy][Naive2]
 NPTS                                                         | Local        | Univariate               | - | [Numpy][NPTS]
 
+<details>
+<summary>Removed MXNet models</summary>
+
+The MXNet-based models (`gluonts.mx`) were removed after GluonTS v0.17.0.
+For reference, their source code is available in the
+[v0.17.0 release](https://github.com/awslabs/gluonts/tree/v0.17.0/src/gluonts/mx).
+
+Model + Paper                                                | Local/global | Data layout              | Architecture/method | Implementation
+-------------------------------------------------------------|--------------|--------------------------|---------------------|----------------
+DeepAR<br>[Salinas et al. 2020][Salinas2020]                 | Global       | Univariate               | RNN | [MXNet][DeepAR_mx]
+DeepState<br>[Rangapuram et al. 2018][Rangapuram2018]        | Global       | Univariate               | RNN, state-space model | [MXNet][DeepState]
+DeepFactor<br>[Wang et al. 2019][Wang2019]                   | Global       | Univariate               | RNN, state-space model, Gaussian process | [MXNet][DeepFactor]
+Deep Renewal Processes<br>[Türkmen et al. 2021][Turkmen2021] | Global       | Univariate               | RNN | [MXNet][DeepRenewal]
+GPForecaster                                                 | Global       | Univariate               | MLP, Gaussian process | [MXNet][GP]
+MQ-CNN<br>[Wen et al. 2017][Wen2017]                         | Global       | Univariate               | CNN encoder, MLP decoder | [MXNet][MQDNN]
+MQ-RNN<br>[Wen et al. 2017][Wen2017]                         | Global       | Univariate               | RNN encoder, MLP encoder | [MXNet][MQDNN]
+N-BEATS<br>[Oreshkin et al. 2019][Oreshkin2019]              | Global       | Univariate               | MLP, residual links | [MXNet][NBeats]
+Temporal Fusion Transformer<br>[Lim et al. 2021][Lim2021]    | Global       | Univariate               | LSTM, self attention | [MXNet][TFT_mx]
+Transformer<br>[Vaswani et al. 2017][Vaswani2017]            | Global       | Univariate               | MLP, multi-head attention | [MXNet][Transformer]
+WaveNet<br>[van den Oord et al. 2016][vanDenOord2016]        | Global       | Univariate               | Dilated convolution | [MXNet][WaveNet_mx]
+SimpleFeedForward                                            | Global       | Univariate               | MLP | [MXNet][SFF_mx]
+DeepVAR<br>[Salinas et al. 2019][Salinas2019]                | Global       | Multivariate             | RNN | [MXNet][DeepVAR]
+GPVAR<br>[Salinas et al. 2019][Salinas2019]                  | Global       | Multivariate             | RNN, Gaussian process | [MXNet][GPVAR]
+LSTNet<br>[Lai et al. 2018][Lai2018]                         | Global       | Multivariate             | LSTM | [MXNet][LSTNet]
+DeepTPP<br>[Shchur et al. 2020][Shchur2020]                  | Global       | Multivariate events      | RNN, temporal point process | [MXNet][DeepTPP]
+DeepVARHierarchical<br>[Rangapuram et al. 2021][Rangapuram2021] | Global    | Hierarchical             | RNN | [MXNet][DeepVARHierarchical]
+
+</details>
+
 <!-- Links to bibliography -->
 
 [Nie2023]: https://arxiv.org/abs/2211.14730
@@ -59,3 +88,19 @@ NPTS                                                         | Local        | Un
 [NaiveSeasonal]: https://github.com/awslabs/gluonts/blob/dev/src/gluonts/model/seasonal_naive/_predictor.py
 [Naive2]: https://github.com/awslabs/gluonts/blob/dev/src/gluonts/ext/naive_2/_predictor.py
 [NPTS]: https://github.com/awslabs/gluonts/blob/dev/src/gluonts/model/npts/_predictor.py
+[DeepAR_mx]: https://github.com/awslabs/gluonts/blob/v0.17.0/src/gluonts/mx/model/deepar/_estimator.py
+[DeepState]: https://github.com/awslabs/gluonts/blob/v0.17.0/src/gluonts/mx/model/deepstate/_estimator.py
+[DeepFactor]: https://github.com/awslabs/gluonts/blob/v0.17.0/src/gluonts/mx/model/deep_factor/_estimator.py
+[DeepRenewal]: https://github.com/awslabs/gluonts/blob/v0.17.0/src/gluonts/mx/model/renewal/_estimator.py
+[GP]: https://github.com/awslabs/gluonts/blob/v0.17.0/src/gluonts/mx/model/gp_forecaster/_estimator.py
+[MQDNN]: https://github.com/awslabs/gluonts/blob/v0.17.0/src/gluonts/mx/model/seq2seq/_mq_dnn_estimator.py
+[NBeats]: https://github.com/awslabs/gluonts/blob/v0.17.0/src/gluonts/mx/model/n_beats/_estimator.py
+[TFT_mx]: https://github.com/awslabs/gluonts/blob/v0.17.0/src/gluonts/mx/model/tft/_estimator.py
+[Transformer]: https://github.com/awslabs/gluonts/blob/v0.17.0/src/gluonts/mx/model/transformer/_estimator.py
+[WaveNet_mx]: https://github.com/awslabs/gluonts/blob/v0.17.0/src/gluonts/mx/model/wavenet/_estimator.py
+[SFF_mx]: https://github.com/awslabs/gluonts/blob/v0.17.0/src/gluonts/mx/model/simple_feedforward/_estimator.py
+[DeepVAR]: https://github.com/awslabs/gluonts/blob/v0.17.0/src/gluonts/mx/model/deepvar/_estimator.py
+[DeepVARHierarchical]: https://github.com/awslabs/gluonts/blob/v0.17.0/src/gluonts/mx/model/deepvar_hierarchical/_estimator.py
+[GPVAR]: https://github.com/awslabs/gluonts/blob/v0.17.0/src/gluonts/mx/model/gpvar/_estimator.py
+[LSTNet]: https://github.com/awslabs/gluonts/blob/v0.17.0/src/gluonts/mx/model/lstnet/_estimator.py
+[DeepTPP]: https://github.com/awslabs/gluonts/blob/v0.17.0/src/gluonts/mx/model/tpp/deeptpp/_estimator.py
