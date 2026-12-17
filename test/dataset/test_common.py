@@ -13,7 +13,7 @@
 
 import pandas as pd
 import pytest
-from gluonts.dataset.common import Dataset
+from gluonts.dataset.common import Dataset, ProcessDataEntry
 
 
 @pytest.mark.parametrize(
@@ -32,3 +32,10 @@ def test_process_start_field(freq, expected, given):
 
 def test_dataset_instance():
     assert isinstance([], Dataset)
+
+
+def test_process_data_entry_legacy_freq():
+    # e.g. metadata of datasets downloaded with an older pandas version
+    process = ProcessDataEntry(freq="1H")
+    entry = process({"start": "2021-01-01 05:00", "target": [1.0, 2.0]})
+    assert entry["start"] == pd.Period("2021-01-01 05:00", freq="h")

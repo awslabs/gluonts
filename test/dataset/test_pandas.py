@@ -121,6 +121,27 @@ def test_infer_period2(my_dataframe):
         assert entry["start"] == pd.Period("2021-01-01", freq="1D")
 
 
+@pytest.mark.parametrize(
+    "freq, expected",
+    [
+        ("ME", "M"),
+        ("MS", "M"),
+        ("QE", "Q-DEC"),
+        ("YE", "Y-DEC"),
+        ("W", "W-SUN"),
+        ("h", "h"),
+        ("D", "D"),
+    ],
+)
+def test_infer_freq(freq, expected):
+    index = pd.date_range("2021-01-01", periods=5, freq=freq)
+    assert pandas.infer_freq(index) == expected
+
+    df = pd.DataFrame({"target": np.arange(5.0)}, index=index)
+    entry = next(iter(pandas.PandasDataset(df, target="target")))
+    assert entry["start"].freqstr == expected
+
+
 def test_long_csv_3M():
     data = (
         "timestamp,item_id,target,static_feat\n"

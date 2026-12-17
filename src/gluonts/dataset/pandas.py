@@ -25,6 +25,7 @@ from toolz import first
 from gluonts import maybe
 from gluonts.dataset.common import DataEntry
 from gluonts.itertools import Map, StarMap, SizedIterable
+from gluonts.util import freq_to_offset
 
 logger = logging.getLogger(__name__)
 
@@ -340,9 +341,11 @@ def infer_freq(index: pd.Index) -> str:
     # df.to_period("<x>S"), it fails, so we avoid using it. It's enough to
     # remove the trailing S, e.g `MS` -> `M
     if len(freq) > 1 and freq.endswith("S"):
-        return freq[:-1]
+        freq = freq[:-1]
 
-    return freq
+    # pandas infers offset aliases (e.g. `ME`), but `to_period` requires
+    # period aliases (e.g. `M`).
+    return index[:1].to_period(freq_to_offset(freq)).freqstr
 
 
 def is_uniform(index: pd.PeriodIndex) -> bool:

@@ -374,7 +374,9 @@ class ProcessDataEntry:
         self.trans = cast(
             List[Callable[[DataEntry], DataEntry]],
             [
-                ProcessStartField(freq=freq, use_timestamp=use_timestamp),
+                ProcessStartField(
+                    freq=freq_to_offset(freq), use_timestamp=use_timestamp
+                ),
                 # The next line abuses is_static=True in case of 1D targets.
                 ProcessTimeSeriesField(
                     FieldName.TARGET,
