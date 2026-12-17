@@ -11,7 +11,6 @@
 # express or implied. See the License for the specific language governing
 # permissions and limitations under the License.
 
-import sys
 import tempfile
 from pathlib import Path
 
@@ -55,7 +54,6 @@ def make_data(n: int):
     return data
 
 
-@pytest.mark.skipif(sys.version_info < (3, 7), reason="Requires PyArrow v8.")
 @pytest.mark.parametrize(
     "writer",
     [

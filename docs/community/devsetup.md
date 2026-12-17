@@ -1,6 +1,6 @@
 # Development Setup
 
-This setup guide assumes that you have Python 3.10 or higher installed.
+This setup guide assumes that you have Python 3.11 or higher installed.
 We recommend using [uv][uv] for managing Python environments and dependencies.
 
 ## Initial Setup
@@ -86,7 +86,7 @@ to ensure that code added to the repository is type-safe and type-checked.
 If you adhere to the above guidelines, you should be able to run
 ``uv run mypy src`` and catch type errors early directly on your branch.
 
-[type hints]: https://docs.python.org/3.10/library/typing.html
+[type hints]: https://docs.python.org/3.11/library/typing.html
 [mypy]: https://mypy.readthedocs.io/en/latest/
 
 ## Editing the documentation
