@@ -404,9 +404,11 @@ class ContinuousTimeInstanceSplitter(FlatMapTransformation):
     def flatmap_transform(
         self, data: DataEntry, is_train: bool
     ) -> Iterator[DataEntry]:
+        # `Day` is not a `Tick` in pandas >= 3, so `Timedelta / Day` fails.
+        freq_delta = pd.Timedelta(self.freq)
         total_interval_length = (
             data[self.end_field] - data[self.start_field]
-        ) / self.freq
+        ) / freq_delta
 
         sampling_times = self.instance_sampler(total_interval_length)
 
@@ -447,7 +449,7 @@ class ContinuousTimeInstanceSplitter(FlatMapTransformation):
             r["past_valid_length"] = np.array([len(past_mask)])
 
             r[self.forecast_start_field] = (
-                data[self.start_field] + pd.Timedelta(self.freq) * future_start
+                data[self.start_field] + freq_delta * future_start
             )
 
             if is_train:  # include the future only if is_train
