@@ -20,6 +20,7 @@ from typing import Callable, List, NamedTuple, Optional, Union, cast
 
 import numpy as np
 import pandas as pd
+from pandas.tseries.offsets import BaseOffset
 
 from gluonts.util import freq_to_offset
 from gluonts import json
@@ -279,7 +280,7 @@ class ProcessStartField(pydantic.BaseModel):
     class Config:
         arbitrary_types_allowed = True
 
-    freq: Union[str, pd.DateOffset]
+    freq: Union[str, BaseOffset]
     use_timestamp: bool = False
     name: str = FieldName.START
 
