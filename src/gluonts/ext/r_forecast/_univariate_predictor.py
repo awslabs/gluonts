@@ -55,7 +55,7 @@ class RForecastPredictor(RBasePredictor):
     Parameters
     ----------
     freq
-        The granularity of the time series (e.g. '1H')
+        The granularity of the time series (e.g. '1h')
     prediction_length
         Number of time points to be predicted.
     method_name
@@ -64,7 +64,7 @@ class RForecastPredictor(RBasePredictor):
     period
         The period to be used (this is called `frequency` in the R forecast
         package), result to a tentative reasonable default if not specified
-        (for instance 24 for hourly freq '1H')
+        (for instance 24 for hourly freq '1h')
     trunc_length
         Maximum history length to feed to the model (some models become slow
         with very long series).

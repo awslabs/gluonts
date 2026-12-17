@@ -14,6 +14,7 @@
 from typing import Iterator, List, Optional, Tuple
 
 import numpy as np
+import pandas as pd
 from pandas.tseries.offsets import BaseOffset
 
 from gluonts.core.component import validated
@@ -445,12 +446,8 @@ class ContinuousTimeInstanceSplitter(FlatMapTransformation):
 
             r["past_valid_length"] = np.array([len(past_mask)])
 
-            print(data[self.start_field])
-            print(future_start)
-            print(self.freq)
-
             r[self.forecast_start_field] = (
-                data[self.start_field] + self.freq.delta * future_start
+                data[self.start_field] + pd.Timedelta(self.freq) * future_start
             )
 
             if is_train:  # include the future only if is_train

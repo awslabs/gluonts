@@ -351,10 +351,10 @@ def is_uniform(index: pd.PeriodIndex) -> bool:
     with frequency ``index.freq``.
 
         >>> ts = ["2021-01-01 00:00", "2021-01-01 02:00", "2021-01-01 04:00"]
-        >>> is_uniform(pd.DatetimeIndex(ts).to_period("2H"))
+        >>> is_uniform(pd.DatetimeIndex(ts).to_period("2h"))
         True
         >>> ts = ["2021-01-01 00:00", "2021-01-01 04:00"]
-        >>> is_uniform(pd.DatetimeIndex(ts).to_period("2H"))
+        >>> is_uniform(pd.DatetimeIndex(ts).to_period("2h"))
         False
     """
 

@@ -16,9 +16,11 @@ import sys
 import tarfile
 from functools import lru_cache
 from pathlib import Path
-from typing import TYPE_CHECKING, TypeVar
+from typing import TYPE_CHECKING, TypeVar, Union
 
 import numpy as np
+from pandas.tseries.frequencies import to_offset
+from pandas.tseries.offsets import BaseOffset
 
 T = TypeVar("T")
 
@@ -72,6 +74,24 @@ else:
         introduced in Python 3.8.
         """
         return property(lru_cache(1)(method))
+
+
+def freq_to_offset(freq: Union[str, BaseOffset]) -> BaseOffset:
+    """Convert a frequency to a pandas offset.
+
+    Accepts both period aliases (e.g. ``"M"``, ``"Q"``, ``"Y"``), which is
+    what GluonTS uses for ``pd.Period``, and offset aliases (e.g. ``"ME"``,
+    ``"QE"``, ``"YE"``). pandas >= 3 rejects period aliases in ``to_offset``.
+
+    >>> freq_to_offset("M") == freq_to_offset("ME")
+    True
+    """
+    if isinstance(freq, BaseOffset):
+        return freq
+    try:
+        return to_offset(freq, is_period=True)
+    except ValueError:
+        return to_offset(freq)
 
 
 def pad_axis(

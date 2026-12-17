@@ -27,9 +27,9 @@ from typing import (
 
 import numpy as np
 import pandas as pd
-from pandas.tseries.frequencies import to_offset
 from pandas.tseries.offsets import BaseOffset, Week
 
+from gluonts.util import freq_to_offset
 from gluonts.dataset.artificial.recipe import (
     BinaryHolidays,
     BinaryMarkovChain,
@@ -81,7 +81,7 @@ class ArtificialDataset:
     """
 
     def __init__(self, freq) -> None:
-        self.freq: BaseOffset = to_offset(freq)
+        self.freq: BaseOffset = freq_to_offset(freq)
 
     @property
     @abstractmethod
@@ -459,7 +459,7 @@ class ComplexSeasonalTimeSeries(ArtificialDataset):
             return 52
         elif self.freq_str == "D":
             return 14
-        elif self.freq_str == "H":
+        elif self.freq_str == "h":
             return 24
         elif self.freq_str == "min":
             return 60
@@ -501,7 +501,7 @@ class ComplexSeasonalTimeSeries(ArtificialDataset):
             return "%04.d-%02.d" % (start_y, start_m)
         elif self.freq_str in ["W", "D"]:
             return "%04.d-%02.d-%02.d" % (start_y, start_m, start_d)
-        elif self.freq_str == "H":
+        elif self.freq_str == "h":
             return "%04.d-%02.d-%02.d %02.d:00:00" % (
                 start_y,
                 start_m,
@@ -524,7 +524,7 @@ class ComplexSeasonalTimeSeries(ArtificialDataset):
             return index.month % 2 == 0
         elif self.freq_str == "D":
             return index.dayofweek == 0
-        elif self.freq_str == "H":
+        elif self.freq_str == "h":
             return index.hour == 0
         elif self.freq_str == "min":
             return index.minute % 30 == 0
@@ -836,7 +836,7 @@ def default_synthetic() -> Tuple[DatasetInfo, Dataset, Dataset]:
 
 def constant_dataset() -> Tuple[DatasetInfo, Dataset, Dataset]:
     metadata = MetaData(
-        freq="1H",
+        freq="1h",
         feat_static_cat=[
             CategoricalFeatureInfo(
                 name="feat_static_cat_000", cardinality="10"

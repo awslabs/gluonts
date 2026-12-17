@@ -20,8 +20,8 @@ from typing import Callable, List, NamedTuple, Optional, Union, cast
 
 import numpy as np
 import pandas as pd
-from pandas.tseries.frequencies import to_offset
 
+from gluonts.util import freq_to_offset
 from gluonts import json
 from gluonts.itertools import Cached, Map
 from gluonts.dataset.field_names import FieldName
@@ -252,7 +252,9 @@ def ListDataset(
 
     return list(
         Map(
-            ProcessDataEntry(to_offset(freq), one_dim_target, use_timestamp),
+            ProcessDataEntry(
+                freq_to_offset(freq), one_dim_target, use_timestamp
+            ),
             data_iter,
         )
     )
