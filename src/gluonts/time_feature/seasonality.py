@@ -40,7 +40,7 @@ def get_seasonality(freq: str, seasonalities=DEFAULT_SEASONALITIES) -> int:
     """
     offset = freq_to_offset(freq)
 
-    base_seasonality = seasonalities.get(norm_freq_str(offset.name), 1)
+    base_seasonality = seasonalities.get(norm_freq_str(offset.rule_code), 1)
 
     seasonality, remainder = divmod(base_seasonality, offset.n)
     if not remainder:

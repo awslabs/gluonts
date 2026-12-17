@@ -103,7 +103,7 @@ def get_lags_for_frequency(
     # multiple, granularity = get_granularity(freq_str)
     offset = freq_to_offset(freq_str)
     # normalize offset name, so that both `W` and `W-SUN` refer to `W`
-    offset_name = norm_freq_str(offset.name)
+    offset_name = norm_freq_str(offset.rule_code)
 
     if offset_name == "YE":
         lags = []

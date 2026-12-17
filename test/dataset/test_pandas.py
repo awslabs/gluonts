@@ -125,19 +125,35 @@ def test_infer_period2(my_dataframe):
     "freq, expected",
     [
         ("ME", "M"),
+        ("2ME", "2M"),
         ("MS", "M"),
+        ("BME", "M"),
+        ("BMS", "M"),
         ("QE", "Q-DEC"),
+        ("QE-NOV", "Q-NOV"),
+        ("QS", "Q-DEC"),
+        ("QS-OCT", "Q-DEC"),
+        ("QS-NOV", "Q-DEC"),
+        ("BQE", "Q-DEC"),
+        ("BQS", "Q-DEC"),
         ("YE", "Y-DEC"),
+        ("YE-JUN", "Y-JUN"),
+        ("YS", "Y-DEC"),
+        ("YS-JUL", "Y-DEC"),
+        ("BYE", "Y-DEC"),
+        ("BYS", "Y-DEC"),
         ("W", "W-SUN"),
-        ("h", "h"),
+        ("W-WED", "W-WED"),
+        ("B", "B"),
         ("D", "D"),
+        ("h", "h"),
     ],
 )
 def test_infer_freq(freq, expected):
-    index = pd.date_range("2021-01-01", periods=5, freq=freq)
+    index = pd.date_range("2020-01-01", periods=6, freq=freq)
     assert pandas.infer_freq(index) == expected
 
-    df = pd.DataFrame({"target": np.arange(5.0)}, index=index)
+    df = pd.DataFrame({"target": np.arange(6.0)}, index=index)
     entry = next(iter(pandas.PandasDataset(df, target="target")))
     assert entry["start"].freqstr == expected
 

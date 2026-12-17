@@ -479,7 +479,10 @@ class AddAggregateLags(MapTransformation):
         self.agg_fun = agg_fun
         self.dtype = dtype
 
-        self.ratio = pd.Timedelta(self.agg_freq) / pd.Timedelta(self.base_freq)
+        self._base_offset = freq_to_offset(base_freq)
+        self.ratio = pd.Timedelta(freq_to_offset(agg_freq)) / pd.Timedelta(
+            self._base_offset
+        )
         assert self.ratio.is_integer() and self.ratio >= 1, (
             "The aggregate frequency should be a multiple of the base"
             " frequency."
@@ -501,7 +504,7 @@ class AddAggregateLags(MapTransformation):
             )
 
     def map_transform(self, data: DataEntry, is_train: bool) -> DataEntry:
-        assert freq_to_offset(self.base_freq) == data["start"].freq
+        assert self._base_offset == data["start"].freq
 
         # convert to pandas Series for easier indexing and aggregation
         if is_train:

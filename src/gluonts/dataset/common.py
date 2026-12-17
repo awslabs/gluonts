@@ -252,9 +252,7 @@ def ListDataset(
 
     return list(
         Map(
-            ProcessDataEntry(
-                freq_to_offset(freq), one_dim_target, use_timestamp
-            ),
+            ProcessDataEntry(freq, one_dim_target, use_timestamp),
             data_iter,
         )
     )
