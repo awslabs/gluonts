@@ -286,8 +286,8 @@ def default_prediction_length_from_frequency(freq: str) -> int:
         "YE": 4,
     }
     try:
-        freq = norm_freq_str(freq_to_offset(freq).rule_code)
-        return prediction_length_map[freq]
+        key = norm_freq_str(freq_to_offset(freq).rule_code)
+        return prediction_length_map[key]
     except KeyError as err:
         raise ValueError(
             f"Cannot obtain default prediction length from frequency `{freq}`."

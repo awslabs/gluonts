@@ -347,7 +347,12 @@ def infer_freq(index: pd.Index) -> str:
     if isinstance(index, pd.PeriodIndex):
         return index.freqstr
 
-    freq = pd.infer_freq(index)
+    freq = pd.infer_freq(index.sort_values())
+    if freq is None:
+        raise ValueError(
+            "Could not infer the frequency of the index, please pass `freq`"
+            " explicitly."
+        )
 
     # pandas infers offset aliases (e.g. `ME`, `QS-JAN`, `BME`), but
     # `to_period` requires period aliases (e.g. `M`, `Q`). Start-anchored

@@ -15,6 +15,7 @@ from typing import List, Optional, Union, Type
 
 import numpy as np
 import pandas as pd
+from pandas.tseries.offsets import BaseOffset
 
 from gluonts.core.component import validated
 from gluonts.dataset.common import DataEntry
@@ -426,6 +427,13 @@ class AddAgeFeature(MapTransformation):
         return data
 
 
+def _as_timedelta(offset: BaseOffset) -> pd.Timedelta:
+    # `pd.Timedelta` can't convert anchored weekly offsets, e.g. `W-SUN`.
+    if isinstance(offset, pd.offsets.Week):
+        return pd.Timedelta(weeks=offset.n)
+    return pd.Timedelta(offset)
+
+
 class AddAggregateLags(MapTransformation):
     """
     Adds aggregate lags as a feature to the data_entry.
@@ -480,7 +488,7 @@ class AddAggregateLags(MapTransformation):
         self.dtype = dtype
 
         self._base_offset = freq_to_offset(base_freq)
-        self.ratio = pd.Timedelta(freq_to_offset(agg_freq)) / pd.Timedelta(
+        self.ratio = _as_timedelta(freq_to_offset(agg_freq)) / _as_timedelta(
             self._base_offset
         )
         assert self.ratio.is_integer() and self.ratio >= 1, (

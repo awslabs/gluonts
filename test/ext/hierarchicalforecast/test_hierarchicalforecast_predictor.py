@@ -144,7 +144,7 @@ def test_predictor_serialization(
 # hierarchicalforecast~=0.3 calls `DataFrame.drop(columns=..., axis=1)`, which
 # pandas 3 rejects. Remove once we move to hierarchicalforecast>=1.
 @pytest.mark.skipif(
-    Version(pd.__version__) >= Version("3"),
+    Version(pd.__version__).major >= 3,
     reason="hierarchicalforecast~=0.3 is not compatible with pandas 3",
 )
 @pytest.mark.parametrize(

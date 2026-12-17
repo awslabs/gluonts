@@ -86,10 +86,19 @@ _LEGACY_ALIASES = {
     "L": "ms",
     "U": "us",
     "N": "ns",
+    "BH": "bh",
+    "CBH": "cbh",
     "A": "Y",
     "AS": "YS",
+    "BA": "BYE",
+    "BY": "BYE",
+    "BAS": "BYS",
+    "BM": "BME",
+    "CBM": "CBME",
+    "SM": "SME",
+    "BQ": "BQE",
 }
-_FREQ_PATTERN = re.compile(r"^(\d*)([A-Za-z]+)(-[A-Za-z]+)?$")
+_FREQ_PATTERN = re.compile(r"^(\d*\.?\d*)([A-Za-z]+)(-[A-Za-z]+)?$")
 
 
 def _to_offset(freq: str) -> BaseOffset:

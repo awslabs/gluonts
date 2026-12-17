@@ -158,6 +158,17 @@ def test_infer_freq(freq, expected):
     assert entry["start"].freqstr == expected
 
 
+def test_infer_freq_unsorted():
+    index = pd.DatetimeIndex(["2021-01-03", "2021-01-01", "2021-01-02"])
+    assert pandas.infer_freq(index) == "D"
+
+
+def test_infer_freq_irregular():
+    index = pd.DatetimeIndex(["2021-01-01", "2021-01-02", "2021-01-05"])
+    with pytest.raises(ValueError, match="pass `freq`"):
+        pandas.infer_freq(index)
+
+
 def test_long_csv_3M():
     data = (
         "timestamp,item_id,target,static_feat\n"
