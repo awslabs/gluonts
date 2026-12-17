@@ -82,26 +82,6 @@ pip install "gluonts[torch]"
 ````
 
 
-#### MXNet
-
-MXNet based models require a version of ``mxnet`` to be installed.
-
-```{note}
-
-MXNet provides different package for CPU and GPU usages. Please refer to its
-[documentation](https://mxnet.apache.org/versions/1.9.1/get_started?) to
-select the right version fitting your use-case.
-
-```
-
-The ``mxnet``-extra will install a CPU-only version:
-
-```sh
-pip install "gluonts[mxnet]"
-
-````
-
-
 #### 3rd Party
 
 ##### R-Forecast
