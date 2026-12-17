@@ -19,7 +19,7 @@ from pandas.tseries.offsets import BaseOffset
 from gluonts.core.component import validated
 from gluonts.dataset.common import DataEntry
 from gluonts.dataset.field_names import FieldName
-from gluonts.zebras._util import pad_axis
+from gluonts.util import pad_axis
 
 from ._base import FlatMapTransformation
 from .sampler import ContinuousTimePointSampler, InstanceSampler

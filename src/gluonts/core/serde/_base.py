@@ -308,8 +308,7 @@ decode_allow_builtins = frozenset(
 )
 
 # Fully-qualified names of the constructors emitted by the registered `encode`
-# implementations (see serde/np.py, serde/pd.py, mx/serde.py,
-# zebras/_period.py). Backends that add new `encode.register` handlers must add
+# implementations (see serde/np.py, serde/pd.py, mx/serde.py). Backends that add new `encode.register` handlers must add
 # their target here as well.
 decode_allow_fqnames = frozenset(
     {
@@ -321,7 +320,6 @@ decode_allow_fqnames = frozenset(
         "pandas.tseries.frequencies.to_offset",
         "mxnet.nd.array",
         "mxnet.context.Context",
-        "gluonts.zebras.periods",
     }
 )
 
