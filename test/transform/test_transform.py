@@ -603,6 +603,26 @@ def test_BucketInstanceSampler():
         )
 
 
+def test_BucketInstanceSampler_empty_window_and_unseen_bucket():
+    scale_hist = ScaleHistogram()
+    scale_hist.add(np.array([1.0, 2.0, 3.0]))
+
+    # Series too short for min_past/min_future: like the other instance
+    # samplers, return no indices instead of crashing.
+    for kwargs in ({"min_past": 10}, {"min_future": 10}):
+        sampler = transform.BucketInstanceSampler(
+            scale_histogram=scale_hist, **kwargs
+        )
+        assert sampler(np.array([1.0, 2.0, 3.0])).size == 0
+
+    # Series whose scale bucket is absent from the histogram: treat as
+    # the rarest bucket (p = 1, so every index is sampled) instead of
+    # raising ZeroDivisionError.
+    sampler = transform.BucketInstanceSampler(scale_histogram=scale_hist)
+    indices = sampler(np.array([1000.0, 1000.0, 1000.0]))
+    assert indices.tolist() == [0, 1, 2, 3]
+
+
 def test_cdf_to_gaussian_transformation():
     def make_test_data():
         target = [

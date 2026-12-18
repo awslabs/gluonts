@@ -192,7 +192,13 @@ class BucketInstanceSampler(InstanceSampler):
 
     def __call__(self, ts: np.ndarray) -> np.ndarray:
         a, b = self._get_bounds(ts)
-        p = 1.0 / self.scale_histogram.count(ts)
+        if a > b:
+            return np.array([], dtype=int)
+
+        # A series whose scale bucket is absent from the histogram (e.g.
+        # the histogram was built on a different dataset) counts as the
+        # rarest bucket instead of dividing by zero.
+        p = 1.0 / max(1, self.scale_histogram.count(ts))
         (indices,) = np.where(np.random.random_sample(b - a + 1) < p)
         return indices + a
 
