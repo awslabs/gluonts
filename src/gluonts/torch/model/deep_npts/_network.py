@@ -70,10 +70,12 @@ class FeatureEmbedder(nn.Module):
             [d > 0 for d in embedding_dimensions]
         ), "Elements of `embedding_dims` should be > 0"
 
-        self.embedders = [
-            torch.nn.Embedding(num_embeddings=card, embedding_dim=dim)
-            for card, dim in zip(cardinalities, embedding_dimensions)
-        ]
+        self.embedders = torch.nn.ModuleList(
+            [
+                torch.nn.Embedding(num_embeddings=card, embedding_dim=dim)
+                for card, dim in zip(cardinalities, embedding_dimensions)
+            ]
+        )
         for embedder in self.embedders:
             embedder.apply(init_weights)
 
