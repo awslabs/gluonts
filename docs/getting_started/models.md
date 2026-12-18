@@ -12,7 +12,6 @@ WaveNet<br>[van den Oord et al. 2016][vanDenOord2016]        | Global       | Un
 SimpleFeedForward                                            | Global       | Univariate               | MLP | [PyTorch][SFF_torch]
 DeepNPTS                                                     | Global       | Univariate               | MLP | [PyTorch][DeepNPTS_torch]
 MQF2<br>[Kan et al. 2022][Kan2022]                           | Global       | Univariate               | RNN, ICNN | [PyTorch][MQF2_torch]
-RForecast<br>[Hyndman et al. 2008][Hyndman2008]              | Local        | Univariate               | ARIMA, ETS, Croston, TBATS | [Wrapped R package][RForecast]
 Prophet<br>[Taylor et al. 2017][Taylor2017]                  | Local        | Univariate               | - | [Wrapped Python package][Prophet]
 NaiveSeasonal<br>[Hyndman et al. 2018][Hyndman2018]          | Local        | Univariate               | - | [Numpy][NaiveSeasonal]
 Naive2<br>[Makridakis et al. 1998][Makridakis1998]           | Local        | Univariate               | - | [Numpy][Naive2]
@@ -44,6 +43,20 @@ GPVAR<br>[Salinas et al. 2019][Salinas2019]                  | Global       | Mu
 LSTNet<br>[Lai et al. 2018][Lai2018]                         | Global       | Multivariate             | LSTM | [MXNet][LSTNet]
 DeepTPP<br>[Shchur et al. 2020][Shchur2020]                  | Global       | Multivariate events      | RNN, temporal point process | [MXNet][DeepTPP]
 DeepVARHierarchical<br>[Rangapuram et al. 2021][Rangapuram2021] | Global    | Hierarchical             | RNN | [MXNet][DeepVARHierarchical]
+
+</details>
+
+<details>
+<summary>Removed R models</summary>
+
+The wrappers around R packages (`gluonts.ext.r_forecast`) were removed after GluonTS v0.17.0.
+For reference, their source code is available in the
+[v0.17.0 release](https://github.com/awslabs/gluonts/tree/v0.17.0/src/gluonts/ext/r_forecast).
+
+Model + Paper                                                | Local/global | Data layout              | Architecture/method | Implementation
+-------------------------------------------------------------|--------------|--------------------------|---------------------|----------------
+RForecast<br>[Hyndman et al. 2008][Hyndman2008]              | Local        | Univariate               | ARIMA, ETS, Croston, TBATS | [Wrapped R package][RForecast]
+RHierarchicalForecast                                        | Local        | Hierarchical             | Bottom-up, top-down, middle-out, MinT, ERM | [Wrapped R package][RHierarchicalForecast]
 
 </details>
 
@@ -83,7 +96,8 @@ DeepVARHierarchical<br>[Rangapuram et al. 2021][Rangapuram2021] | Global    | Hi
 [SFF_torch]: https://github.com/awslabs/gluonts/blob/dev/src/gluonts/torch/model/simple_feedforward/estimator.py
 [DeepNPTS_torch]: https://github.com/awslabs/gluonts/blob/dev/src/gluonts/torch/model/deep_npts/_estimator.py
 [MQF2_torch]: https://github.com/awslabs/gluonts/blob/dev/src/gluonts/torch/model/mqf2/estimator.py
-[RForecast]: https://github.com/awslabs/gluonts/blob/dev/src/gluonts/ext/r_forecast/_predictor.py
+[RForecast]: https://github.com/awslabs/gluonts/blob/v0.17.0/src/gluonts/ext/r_forecast/_univariate_predictor.py
+[RHierarchicalForecast]: https://github.com/awslabs/gluonts/blob/v0.17.0/src/gluonts/ext/r_forecast/_hierarchical_predictor.py
 [Prophet]: https://github.com/awslabs/gluonts/blob/dev/src/gluonts/ext/prophet/_predictor.py
 [NaiveSeasonal]: https://github.com/awslabs/gluonts/blob/dev/src/gluonts/model/seasonal_naive/_predictor.py
 [Naive2]: https://github.com/awslabs/gluonts/blob/dev/src/gluonts/ext/naive_2/_predictor.py

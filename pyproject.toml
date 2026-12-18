@@ -114,10 +114,6 @@ prophet = [
     "prophet~=1.0",
 ]
 
-R = [
-    "rpy2~=3.5,<3.6",
-]
-
 pro = [
     "pyarrow",
     "orjson",
