@@ -158,3 +158,22 @@ def test_high_dim(shape: tuple, axis):
     actual_mean = mean.get()
     expected_mean = all_values.mean(axis=axis)
     np.testing.assert_almost_equal(actual_mean, expected_mean)
+
+
+def test_Mean_plain_nan():
+    # Plain (unmasked) NaNs must be ignored for every axis, exactly like
+    # masked entries, and consistently with Sum's use of nansum.
+    value_stream = [
+        np.array([[0.0, np.nan], [0.0, 0.0]]),
+        np.array([[0.0, 5.0], [-5.0, np.nan]]),
+    ]
+    expected = {
+        None: 0.0,
+        0: np.array([-1.25, 2.5]),
+        1: np.array([0.0, 0.0, 2.5, -5.0]),
+    }
+    for axis, expected_result in expected.items():
+        mean = Mean(axis=axis)
+        for values in value_stream:
+            mean.step(values)
+        np.testing.assert_almost_equal(mean.get(), expected_result)

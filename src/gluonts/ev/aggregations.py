@@ -97,6 +97,12 @@ class Mean(Aggregation):
         assert self.axis is None or isinstance(self.axis, tuple)
 
         if self.axis is None or 0 in self.axis:
+            # Treat NaN entries like masked ones, consistent with the
+            # nanmean branch below and with Sum, which uses nansum.
+            # Otherwise a single plain NaN poisons the whole aggregate
+            # (and is counted in `n`) when axis includes 0, but is
+            # ignored for other axes.
+            values = np.ma.masked_where(np.isnan(values), values)
             summed_values = np.ma.sum(values, axis=self.axis)
             if self.partial_result is None:
                 self.partial_result = np.zeros(summed_values.shape)
