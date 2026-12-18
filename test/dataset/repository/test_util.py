@@ -16,9 +16,9 @@ from gluonts.dataset.repository import _util
 
 def test_metadata_1():
     assert _util.metadata(
-        freq="1H", prediction_length=20, cardinality=[10, 3]
+        freq="1h", prediction_length=20, cardinality=[10, 3]
     ) == {
-        "freq": "1H",
+        "freq": "1h",
         "prediction_length": 20,
         "feat_static_cat": [
             {"name": "feat_static_cat_0", "cardinality": "10"},
@@ -28,8 +28,8 @@ def test_metadata_1():
 
 
 def test_metadata_2():
-    assert _util.metadata(freq="1H", prediction_length=2, cardinality=10) == {
-        "freq": "1H",
+    assert _util.metadata(freq="1h", prediction_length=2, cardinality=10) == {
+        "freq": "1h",
         "prediction_length": 2,
         "feat_static_cat": [
             {"name": "feat_static_cat_0", "cardinality": "10"}

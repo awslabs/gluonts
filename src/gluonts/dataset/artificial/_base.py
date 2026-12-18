@@ -27,9 +27,10 @@ from typing import (
 
 import numpy as np
 import pandas as pd
-from pandas.tseries.frequencies import to_offset
 from pandas.tseries.offsets import BaseOffset, Week
 
+from gluonts.time_feature import norm_freq_str
+from gluonts.util import freq_to_offset
 from gluonts.dataset.artificial.recipe import (
     BinaryHolidays,
     BinaryMarkovChain,
@@ -81,7 +82,7 @@ class ArtificialDataset:
     """
 
     def __init__(self, freq) -> None:
-        self.freq: BaseOffset = to_offset(freq)
+        self.freq: BaseOffset = freq_to_offset(freq)
 
     @property
     @abstractmethod
@@ -433,6 +434,8 @@ class ComplexSeasonalTimeSeries(ArtificialDataset):
         self.length_low = length_low
         self.length_high = length_high
         self.freq_str = freq_str
+        # normalized frequency name, e.g. `ME` for `M`, `W` for `W-SUN`
+        self._freq_key = norm_freq_str(self.freq.rule_code)
         self.min_val = min_val
         self.max_val = max_val
         self.is_integer = is_integer
@@ -453,15 +456,15 @@ class ComplexSeasonalTimeSeries(ArtificialDataset):
     def _get_period(self) -> int:
         if self.seasonality is not None:
             return self.seasonality
-        if self.freq_str == "M":
+        if self._freq_key == "ME":
             return 24
-        elif self.freq_str == "W":
+        elif self._freq_key == "W":
             return 52
-        elif self.freq_str == "D":
+        elif self._freq_key == "D":
             return 14
-        elif self.freq_str == "H":
+        elif self._freq_key == "h":
             return 24
-        elif self.freq_str == "min":
+        elif self._freq_key == "min":
             return 60
         else:
             raise RuntimeError()
@@ -497,11 +500,11 @@ class ComplexSeasonalTimeSeries(ArtificialDataset):
             start_y, start_m, start_d = 2013, 11, 28
             start_h, start_min = 18, 36
 
-        if self.freq_str == "M":
+        if self._freq_key == "ME":
             return "%04.d-%02.d" % (start_y, start_m)
-        elif self.freq_str in ["W", "D"]:
+        elif self._freq_key in ["W", "D"]:
             return "%04.d-%02.d-%02.d" % (start_y, start_m, start_d)
-        elif self.freq_str == "H":
+        elif self._freq_key == "h":
             return "%04.d-%02.d-%02.d %02.d:00:00" % (
                 start_y,
                 start_m,
@@ -518,15 +521,15 @@ class ComplexSeasonalTimeSeries(ArtificialDataset):
             )
 
     def _special_time_point_indicator(self, index) -> bool:
-        if self.freq_str == "M":
+        if self._freq_key == "ME":
             return index.month == 1
-        elif self.freq_str == "W":
+        elif self._freq_key == "W":
             return index.month % 2 == 0
-        elif self.freq_str == "D":
+        elif self._freq_key == "D":
             return index.dayofweek == 0
-        elif self.freq_str == "H":
+        elif self._freq_key == "h":
             return index.hour == 0
-        elif self.freq_str == "min":
+        elif self._freq_key == "min":
             return index.minute % 30 == 0
         else:
             raise RuntimeError(f'Bad freq_str value "{index}"')
@@ -567,9 +570,7 @@ class ComplexSeasonalTimeSeries(ArtificialDataset):
             period = self._get_period()
             w = 2 * np.pi / period
             t = np.arange(length)
-            idx = pd.period_range(
-                start=start, freq=self.freq_str, periods=length
-            )
+            idx = pd.period_range(start=start, freq=self.freq, periods=length)
             special_tp_indicator = self._special_time_point_indicator(idx)
             sunday_effect = state.random_sample() * special_tp_indicator
             v = np.sin(w * t + phi) + sunday_effect
@@ -638,7 +639,7 @@ class ComplexSeasonalTimeSeries(ArtificialDataset):
                         v[j] = None if state.rand() < 0.5 else "NaN"
             res.append(
                 dict(
-                    start=pd.Period(start, freq=self.freq_str),
+                    start=pd.Period(start, freq=self.freq),
                     target=np.array(v),
                     item_id=i,
                 )
@@ -836,7 +837,7 @@ def default_synthetic() -> Tuple[DatasetInfo, Dataset, Dataset]:
 
 def constant_dataset() -> Tuple[DatasetInfo, Dataset, Dataset]:
     metadata = MetaData(
-        freq="1H",
+        freq="1h",
         feat_static_cat=[
             CategoricalFeatureInfo(
                 name="feat_static_cat_000", cardinality="10"

@@ -12,13 +12,16 @@
 # permissions and limitations under the License.
 
 import copy
+import re
 import sys
 import tarfile
 from functools import lru_cache
 from pathlib import Path
-from typing import TYPE_CHECKING, TypeVar
+from typing import TYPE_CHECKING, TypeVar, Union
 
 import numpy as np
+from pandas.tseries.frequencies import to_offset
+from pandas.tseries.offsets import BaseOffset
 
 T = TypeVar("T")
 
@@ -72,6 +75,65 @@ else:
         introduced in Python 3.8.
         """
         return property(lru_cache(1)(method))
+
+
+# Aliases removed in pandas 3, which can still appear in stored data, e.g. in
+# the metadata of previously downloaded datasets.
+_LEGACY_ALIASES = {
+    "H": "h",
+    "T": "min",
+    "S": "s",
+    "L": "ms",
+    "U": "us",
+    "N": "ns",
+    "BH": "bh",
+    "CBH": "cbh",
+    "A": "Y",
+    "AS": "YS",
+    "BA": "BYE",
+    "BY": "BYE",
+    "BAS": "BYS",
+    "BM": "BME",
+    "CBM": "CBME",
+    "SM": "SME",
+    "BQ": "BQE",
+}
+_FREQ_PATTERN = re.compile(r"^(\d*\.?\d*)([A-Za-z]+)(-[A-Za-z]+)?$")
+
+
+def _to_offset(freq: str) -> BaseOffset:
+    try:
+        return to_offset(freq, is_period=True)
+    except ValueError:
+        return to_offset(freq)
+
+
+def freq_to_offset(freq: Union[str, BaseOffset]) -> BaseOffset:
+    """Convert a frequency to a pandas offset.
+
+    Accepts both period aliases (e.g. ``"M"``, ``"Q"``, ``"Y"``), which is
+    what GluonTS uses for ``pd.Period``, and offset aliases (e.g. ``"ME"``,
+    ``"QE"``, ``"YE"``). pandas >= 3 rejects period aliases in ``to_offset``.
+
+    Legacy aliases removed in pandas 3 (e.g. ``"H"``, ``"T"``, ``"A"``) are
+    mapped to their current equivalents, so that existing dataset metadata
+    keeps working.
+
+    >>> freq_to_offset("M") == freq_to_offset("ME")
+    True
+    >>> freq_to_offset("1H") == freq_to_offset("h")
+    True
+    """
+    if isinstance(freq, BaseOffset):
+        return freq
+    try:
+        return _to_offset(freq)
+    except ValueError:
+        match = _FREQ_PATTERN.match(freq)
+        if match is None or match[2] not in _LEGACY_ALIASES:
+            raise
+        n, alias, suffix = match.groups()
+        return _to_offset(f"{n}{_LEGACY_ALIASES[alias]}{suffix or ''}")
 
 
 def pad_axis(

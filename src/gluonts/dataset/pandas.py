@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass, field, InitVar
 from typing import Any, Iterable, Optional, Type, Union
 
@@ -331,18 +332,38 @@ def pair_with_item_id(obj: Union[tuple, pd.DataFrame, pd.Series]):
     raise ValueError("input must be a pair, or a pandas Series or DataFrame.")
 
 
+_MONTHLY_PLUS_PERIOD_ALIASES = {
+    f"{business}{unit}{anchor}": unit
+    for business in ["", "B"]
+    for unit in ["M", "Q", "Y"]
+    for anchor in ["E", "S"]
+}
+_MONTHLY_PLUS_FREQ = re.compile(
+    r"^(\d*)(" + "|".join(_MONTHLY_PLUS_PERIOD_ALIASES) + r")(-[A-Z]{3})?$"
+)
+
+
 def infer_freq(index: pd.Index) -> str:
     if isinstance(index, pd.PeriodIndex):
         return index.freqstr
 
-    freq = pd.infer_freq(index)
-    # pandas likes to infer the `start of x` frequency, however when doing
-    # df.to_period("<x>S"), it fails, so we avoid using it. It's enough to
-    # remove the trailing S, e.g `MS` -> `M
-    if len(freq) > 1 and freq.endswith("S"):
-        return freq[:-1]
+    freq = pd.infer_freq(index.sort_values())
+    if freq is None:
+        raise ValueError(
+            "Could not infer the frequency of the index, please pass `freq`"
+            " explicitly."
+        )
 
-    return freq
+    # pandas infers offset aliases (e.g. `ME`, `QS-JAN`, `BME`), but
+    # `to_period` requires period aliases (e.g. `M`, `Q`). Start-anchored
+    # offsets use the default anchor of the corresponding period.
+    match = _MONTHLY_PLUS_FREQ.match(freq)
+    if match is not None:
+        n, base, anchor = match.groups()
+        anchor = anchor if base.endswith("E") and anchor else ""
+        freq = f"{n}{_MONTHLY_PLUS_PERIOD_ALIASES[base]}{anchor}"
+
+    return index[:1].to_period(freq).freqstr
 
 
 def is_uniform(index: pd.PeriodIndex) -> bool:
@@ -351,10 +372,10 @@ def is_uniform(index: pd.PeriodIndex) -> bool:
     with frequency ``index.freq``.
 
         >>> ts = ["2021-01-01 00:00", "2021-01-01 02:00", "2021-01-01 04:00"]
-        >>> is_uniform(pd.DatetimeIndex(ts).to_period("2H"))
+        >>> is_uniform(pd.DatetimeIndex(ts).to_period("2h"))
         True
         >>> ts = ["2021-01-01 00:00", "2021-01-01 04:00"]
-        >>> is_uniform(pd.DatetimeIndex(ts).to_period("2H"))
+        >>> is_uniform(pd.DatetimeIndex(ts).to_period("2h"))
         False
     """
 
