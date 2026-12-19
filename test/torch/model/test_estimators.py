@@ -23,6 +23,7 @@ from lightning import seed_everything
 from lightning.pytorch.callbacks import Callback
 
 from gluonts.dataset.repository import get_dataset
+from gluonts.model.forecast import QuantileForecast
 from gluonts.model.predictor import Predictor
 from gluonts.torch.distributions import QuantileOutput, StudentTOutput
 from gluonts.torch.model.deepar import DeepAREstimator
@@ -198,6 +199,34 @@ def test_estimator_constant_dataset(
         if isinstance(f, DistributionForecast):
             f = f.to_sample_forecast()
         f.mean
+
+
+def test_tide_quantiles_after_serialization(tmp_path: Path):
+    estimator = TiDEEstimator(
+        freq="h",
+        prediction_length=2,
+        distr_output=QuantileOutput(quantiles=[0.1, 0.6, 0.85]),
+    )
+    predictor = estimator.create_predictor(
+        estimator.create_transformation(), estimator.create_lightning_module()
+    )
+    data = [
+        {
+            "start": pd.Period("2024-01-01", freq="h"),
+            "target": np.arange(8, dtype=np.float32),
+        }
+    ]
+    original = next(predictor.predict(data))
+    predictor.serialize(tmp_path)
+    restored = next(Predictor.deserialize(tmp_path).predict(data))
+
+    assert isinstance(restored, QuantileForecast)
+    assert restored.forecast_keys == ["0.1", "0.6", "0.85"]
+    assert restored.prediction_length == estimator.prediction_length
+    for key in restored.forecast_keys:
+        np.testing.assert_allclose(
+            restored.quantile(key), original.quantile(key)
+        )
 
 
 @pytest.mark.parametrize(
