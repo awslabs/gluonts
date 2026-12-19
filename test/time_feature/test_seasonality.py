@@ -46,6 +46,9 @@ TEST_CASES = [
     ("2YE", 1),
     ("YS", 1),
     ("2YS", 1),
+    # A zero multiple falls back to 1 instead of dividing by zero
+    ("0h", 1),
+    ("0D", 1),
 ]
 
 
