@@ -82,44 +82,7 @@ pip install "gluonts[torch]"
 ````
 
 
-#### MXNet
-
-MXNet based models require a version of ``mxnet`` to be installed.
-
-```{note}
-
-MXNet provides different package for CPU and GPU usages. Please refer to its
-[documentation](https://mxnet.apache.org/versions/1.9.1/get_started?) to
-select the right version fitting your use-case.
-
-```
-
-The ``mxnet``-extra will install a CPU-only version:
-
-```sh
-pip install "gluonts[mxnet]"
-
-````
-
-
 #### 3rd Party
-
-##### R-Forecast
-
-GluonTS includes a thin wrapper for calling the ``R`` `forecast` package.
-
-In order to use it you need to install [``R``](https://www.r-project.org/) and
-install the `forecast` package:
-
-```sh
-R -e 'install.packages(c("forecast", "nnfor"), repos="https://cloud.r-project.org")'
-```
-
-You will also need to install ``R``-extra dependencies with:
-
-```sh
-pip install "gluonts[R]"
-````
 
 ##### Prophet
 

@@ -15,7 +15,6 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from gluonts import zebras as zb
 from gluonts.time_feature import (
     Constant,
     TimeFeature,
@@ -44,7 +43,7 @@ from gluonts.time_feature import (
         (
             second_of_minute,
             pd.period_range(
-                "01-01-2015 00:00:00", periods=60 * 2 * 24, freq="5S"
+                "01-01-2015 00:00:00", periods=60 * 2 * 24, freq="5s"
             ),
         ),
         (
@@ -77,21 +76,16 @@ from gluonts.time_feature import (
             month_of_year,
             pd.period_range("01-01-2015", periods=12 * 5, freq="M"),
         ),
-        (Constant(), pd.period_range("01-01-2015", periods=5, freq="A")),
+        (Constant(), pd.period_range("01-01-2015", periods=5, freq="Y")),
     ],
 )
 def test_feature_normalized_bounds(
     feature: TimeFeature, pd_index: pd.PeriodIndex
 ):
-    zb_index = zb.periods(pd_index[0], pd_index.freqstr, len(pd_index))
-
-    for index in [pd_index, zb_index]:
-        values = feature(index)
-        assert isinstance(values, np.ndarray)
-        for v in values:
-            assert -0.5 <= v <= 0.5
-
-    assert np.array_equal(feature(zb_index), feature(pd_index))
+    values = feature(pd_index)
+    assert isinstance(values, np.ndarray)
+    for v in values:
+        assert -0.5 <= v <= 0.5
 
 
 @pytest.mark.parametrize(
@@ -100,7 +94,7 @@ def test_feature_normalized_bounds(
         (
             second_of_minute_index,
             pd.period_range(
-                "01-01-2015 00:00:00", periods=60 * 2 * 24, freq="1S"
+                "01-01-2015 00:00:00", periods=60 * 2 * 24, freq="1s"
             ),
             60,
         ),
@@ -146,15 +140,10 @@ def test_feature_normalized_bounds(
 def test_feature_unnormalized_bounds(
     feature: TimeFeature, pd_index: pd.DatetimeIndex, cardinality: int
 ):
-    zb_index = zb.periods(pd_index[0], pd_index.freqstr, len(pd_index))
-
-    for index in pd_index, zb_index:
-        values = feature(index)
-        assert isinstance(values, np.ndarray)
-        counts = [0] * cardinality
-        for v in values:
-            assert 0 <= int(v) < cardinality
-            counts[int(v)] += 1
-        assert all(c > 0 for c in counts)
-
-    assert np.array_equal(feature(zb_index), feature(pd_index))
+    values = feature(pd_index)
+    assert isinstance(values, np.ndarray)
+    counts = [0] * cardinality
+    for v in values:
+        assert 0 <= int(v) < cardinality
+        counts[int(v)] += 1
+    assert all(c > 0 for c in counts)

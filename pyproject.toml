@@ -4,7 +4,7 @@ version = "0.18.0.dev0"
 description = "Probabilistic time series modeling in Python."
 readme = "README.md"
 license = { text = "Apache-2.0" }
-requires-python = ">=3.10,<3.15"
+requires-python = ">=3.11,<3.15"
 authors = [
     { name = "Amazon", email = "gluon-ts-dev@amazon.com" }
 ]
@@ -18,7 +18,6 @@ classifiers = [
     "License :: OSI Approved :: Apache Software License",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
@@ -35,9 +34,8 @@ keywords = [
 ]
 
 dependencies = [
-    "numpy>=1.24,<3; python_version >= '3.12'",
-    "numpy>=1.16,<3; python_version < '3.12'",
-    "pandas>=1.4,<3",
+    "numpy>=1.24,<3",
+    "pandas>=2.2,<4",
     "pydantic>=1.7,<3",
     "tqdm~=4.23",
     "toolz~=0.10",
@@ -82,7 +80,7 @@ docs = [
 ]
 
 test = [
-    "pandas>=1.4",
+    "pandas>=2.2",
     "pytest>7.0",
     "pytest-cov>4.0,<5.0",
     "pytest-timeout>2.0,<3.0",
@@ -114,10 +112,6 @@ sagemaker = [
 
 prophet = [
     "prophet~=1.0",
-]
-
-R = [
-    "rpy2~=3.5,<3.6",
 ]
 
 pro = [
@@ -174,7 +168,7 @@ dev = [
     "holidays~=0.9",
     "matplotlib~=3.6",
     # test
-    "pandas>=1.4",
+    "pandas>=2.2",
     "pytest>7.0",
     "pytest-cov>4.0,<5.0",
     "pytest-timeout>2.0,<3.0",
@@ -257,7 +251,7 @@ dev = [
 ]
 
 [tool.black]
-target-version = ['py39']
+target-version = ['py311']
 line-length = 79
 
 [tool.pytest.ini_options]
@@ -266,11 +260,6 @@ timeout = 60
 addopts = """
     --color=yes
     --doctest-modules
-    --ignore src/gluonts/block.py
-    --ignore src/gluonts/distribution.py
-    --ignore src/gluonts/kernels.py
-    --ignore src/gluonts/representation.py
-    --ignore src/gluonts/trainer.py
 """
 doctest_optionflags = "NORMALIZE_WHITESPACE"
 testpaths = "test"

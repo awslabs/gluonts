@@ -29,7 +29,7 @@ bad_type_msg = textwrap.dedent(
     Cannot serialize type {}. See the documentation of the `encode` and
     `validate` functions at
 
-        http://gluon-ts.mxnet.io/api/gluonts/gluonts.html
+        https://ts.gluon.ai/stable/api/gluonts/gluonts.core.serde.html
 
     and the Python documentation of the `__getnewargs_ex__` magic method at
 
@@ -308,9 +308,8 @@ decode_allow_builtins = frozenset(
 )
 
 # Fully-qualified names of the constructors emitted by the registered `encode`
-# implementations (see serde/np.py, serde/pd.py, mx/serde.py,
-# zebras/_period.py). Backends that add new `encode.register` handlers must add
-# their target here as well.
+# implementations (see serde/np.py, serde/pd.py). Backends that add new
+# `encode.register` handlers must add their target here as well.
 decode_allow_fqnames = frozenset(
     {
         "numpy.dtype",
@@ -319,9 +318,6 @@ decode_allow_fqnames = frozenset(
         "pandas.Timestamp",
         "pandas.Period",
         "pandas.tseries.frequencies.to_offset",
-        "mxnet.nd.array",
-        "mxnet.context.Context",
-        "gluonts.zebras.periods",
     }
 )
 

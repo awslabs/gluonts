@@ -20,7 +20,3 @@ For more information about the shell and the available params, see the [shell do
 
 * Dockerfile
     - Gluon-TS models using CPU.
-* Dockerfile.gpu
-    -  Gluon-TS models on a GPU accelerated machine. 
-* Dockerfile.r
-    - This provides dependencies for models defined in [gluonts.model.r_forecast](https://gluon-ts.mxnet.io/api/gluonts/gluonts.model.r_forecast.html).

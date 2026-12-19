@@ -15,8 +15,6 @@ import pytest
 
 from gluonts.time_feature import get_seasonality
 
-from .common import H, M, Q, Y
-
 TEST_CASES = [
     ("30min", 48),
     ("5B", 1),
@@ -28,24 +26,24 @@ TEST_CASES = [
     # Monthly
     ("MS", 12),
     ("3MS", 4),
-    (M, 12),
-    ("3" + M, 4),
+    ("ME", 12),
+    ("3ME", 4),
     # Quarterly
     ("QS", 4),
     ("2QS", 2),
-    (Q, 4),
-    ("2" + Q, 2),
-    ("3" + Q, 1),
+    ("QE", 4),
+    ("2QE", 2),
+    ("3QE", 1),
     # Hourly
-    ("1" + H, 24),
-    (H, 24),
-    ("2" + H, 12),
-    ("3" + H, 8),
-    ("4" + H, 6),
-    ("15" + H, 1),
+    ("1h", 24),
+    ("h", 24),
+    ("2h", 12),
+    ("3h", 8),
+    ("4h", 6),
+    ("15h", 1),
     # Yearly
-    (Y, 1),
-    ("2" + Y, 1),
+    ("YE", 1),
+    ("2YE", 1),
     ("YS", 1),
     ("2YS", 1),
 ]
