@@ -20,6 +20,7 @@ import pytest
 from gluonts.dataset.common import DataEntry, Dataset
 from gluonts.exceptions import GluonTSDataError
 from gluonts.model.npts import KernelType, NPTSPredictor
+from gluonts.model.npts._model import NPTS
 from gluonts.model.npts._weighted_sampler import WeightedSampler
 from gluonts.util import freq_to_offset
 
@@ -655,3 +656,45 @@ def test_weighted_sampler(frac_zero_weights: float) -> None:
         assert all(
             probs_ix[zeros_ix] == 0.0
         ), "Indices with sampling weight zero are sampled!"
+
+
+@pytest.mark.parametrize(
+    "kernel, do_exp",
+    [
+        (NPTS.log_distance_kernel(alpha=2.0), True),
+        (NPTS.log_weighted_distance_kernel([1.0, 0.5, 2.0]), True),
+        (NPTS.uniform_kernel(), False),
+    ],
+)
+@pytest.mark.parametrize("train_length, prediction_length", [(1, 1), (30, 5)])
+def test_compute_weights_matches_pairwise_kernel(
+    kernel, do_exp: bool, train_length: int, prediction_length: int
+) -> None:
+    rng = np.random.default_rng(0)
+    features = rng.integers(
+        0, 3, size=(3, train_length + prediction_length)
+    ).astype(float)
+    isnan_positions = np.arange(0, train_length - 1, 7)
+
+    weights = list(
+        NPTS.compute_weights(
+            features[:, :train_length],
+            features[:, train_length:],
+            isnan_positions,
+            kernel,
+            do_exp,
+        )
+    )
+
+    assert len(weights) == prediction_length
+    for t, actual in enumerate(weights, start=train_length):
+        expected = np.array(
+            [kernel(features[:, i], features[:, t]) for i in range(t)]
+        )
+        if do_exp:
+            expected = np.exp(expected - expected.max())
+        expected[isnan_positions] = 0.0
+        if expected.sum() == 0.0:
+            expected = np.ones(t)
+            expected[isnan_positions] = 0.0
+        np.testing.assert_array_equal(actual, expected)

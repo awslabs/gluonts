@@ -11,7 +11,7 @@
 # express or implied. See the License for the specific language governing
 # permissions and limitations under the License.
 
-from typing import Any, Callable, Iterator, List, Optional, cast
+from typing import Any, Callable, Iterator, List, Optional
 
 import numpy as np
 import pandas as pd
@@ -31,7 +31,7 @@ class NPTS:
         train_features: np.ndarray,
         pred_features: np.ndarray,
         target_isnan_positions: np.ndarray,
-        kernel: Callable[[np.ndarray, np.ndarray], float],
+        kernel: Callable[[np.ndarray, np.ndarray], np.ndarray],
         do_exp: bool = True,
     ) -> Iterator[np.ndarray]:
         """
@@ -54,7 +54,9 @@ class NPTS:
         target_isnan_positions:
             an array of indices where the target is a NaN
         kernel
-            kernel function that maps pairs of arrays to real numbers
+            kernel function that maps an array of shape (length, num_features)
+            and an array of shape (num_features,) to an array of shape
+            (length,)
         do_exp:
             exponentiate the weights in case of exponential kernel
             (for numerical stability we do this here)
@@ -77,23 +79,20 @@ class NPTS:
         train_length = train_features.shape[1]
         prediction_length = pred_features.shape[1]
 
-        for pred_t in range(prediction_length):
-            # Prediction for `pred_t` samples from all the training targets
-            # as well as predictions until `pred_t` - 1
-            sampling_weights = np.zeros(train_length + pred_t)
-            for train_t in range(train_length):
-                sampling_weights[train_t] = kernel(
-                    train_features[:, train_t], pred_features[:, pred_t]
-                )
+        # shape: (train_length + prediction_length, num_features)
+        features = np.ascontiguousarray(
+            np.hstack([train_features, pred_features]).T
+        )
 
-            for t in range(pred_t):
-                sampling_weights[train_length + t] = kernel(
-                    pred_features[:, t], pred_features[:, pred_t]
-                )
+        for t in range(train_length, train_length + prediction_length):
+            # Prediction for `t` samples from all the training targets
+            # as well as predictions until `t` - 1
+            sampling_weights = kernel(features[:t], features[t])
 
             if do_exp:
-                # To avoid numerical issues with exponentiation.
-                sampling_weights -= max(sampling_weights)
+                # To avoid numerical issues with exponentiation. `fmax` skips
+                # NaNs, which are allowed where the target is NaN as well.
+                sampling_weights -= np.fmax.reduce(sampling_weights)
                 sampling_weights = np.exp(sampling_weights)
 
             # reset kernel at positions where the target is NaN
@@ -177,18 +176,18 @@ class NPTS:
     @staticmethod
     def log_distance_kernel(
         alpha: float,
-    ) -> Callable[[np.ndarray, np.ndarray], float]:
-        return lambda x, y: cast(float, -alpha * np.sum(np.abs(x - y)))
+    ) -> Callable[[np.ndarray, np.ndarray], np.ndarray]:
+        return lambda x, y: -alpha * np.sum(np.abs(x - y), axis=-1)
 
     @staticmethod
     def log_weighted_distance_kernel(
         kernel_weights: List[float],
-    ) -> Callable[[np.ndarray, np.ndarray], float]:
+    ) -> Callable[[np.ndarray, np.ndarray], np.ndarray]:
         kernel_weights_nd = np.array(kernel_weights, dtype=np.float32)
-        return lambda x, y: cast(
-            float, -np.sum(kernel_weights_nd * np.abs(x - y))
-        )
+        return lambda x, y: -np.sum(kernel_weights_nd * np.abs(x - y), axis=-1)
 
     @staticmethod
-    def uniform_kernel() -> Callable[[np.ndarray, np.ndarray], float]:
-        return lambda x, y: 1.0 if np.sum(np.abs(x - y)) == 0.0 else 0.0
+    def uniform_kernel() -> Callable[[np.ndarray, np.ndarray], np.ndarray]:
+        return lambda x, y: (np.sum(np.abs(x - y), axis=-1) == 0.0).astype(
+            np.float64
+        )
