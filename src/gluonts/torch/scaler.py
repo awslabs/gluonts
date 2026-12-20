@@ -39,7 +39,8 @@ class MeanScaler(Scaler):
         controls whether to retain dimension ``dim`` (of length 1) in the
         scale tensor, or suppress it.
     default_scale
-        default scale that is used for elements that are constantly zero
+        scale for missing or all-zero histories. Defaults to the batch
+        mean absolute observation per channel, or one if that is zero.
     minimum_scale
         minimum possible scale that is used for any item.
     """
@@ -60,30 +61,34 @@ class MeanScaler(Scaler):
     def __call__(
         self, data: torch.Tensor, observed_indicator: torch.Tensor
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        # shape: (N, [C], T=1)
-        ts_sum = (data * observed_indicator).abs().sum(self.dim, keepdim=True)
+        values = (data * observed_indicator).abs()
+        # A long history can overflow half precision even when its mean fits.
+        if values.dtype == torch.float16:
+            values = values.float()
+            observed_indicator = observed_indicator.float()
+        ts_sum = values.sum(self.dim, keepdim=True)
         num_observed = observed_indicator.sum(self.dim, keepdim=True)
+        scale = ts_sum / num_observed.clamp_min(1)
 
-        scale = ts_sum / torch.clamp(num_observed, min=1)
-
-        # If `default_scale` is provided, we use it, otherwise we use the scale
-        # of the batch.
         if self.default_scale is None:
-            batch_sum = ts_sum.sum(dim=0)
-            batch_observations = torch.clamp(num_observed.sum(0), min=1)
-            default_scale = torch.squeeze(batch_sum / batch_observations)
+            # Preserve the time axis for both (N, T, C) and (N, C, T).
+            batch_sum = ts_sum.sum(dim=0, keepdim=True)
+            batch_count = num_observed.sum(dim=0, keepdim=True)
+            batch_scale = batch_sum / batch_count.clamp_min(1)
+            default_scale = torch.where(
+                batch_sum > 0, batch_scale, torch.ones_like(batch_scale)
+            )
         else:
-            default_scale = self.default_scale * torch.ones_like(scale)
+            default_scale = torch.full_like(scale, self.default_scale)
 
-        # apply default scale where there are no observations
-        scale = torch.where(
-            num_observed > 0,
-            scale,
-            default_scale,
-        )
-
-        # ensure the scale is at least `self.minimum_scale`
-        scale = torch.clamp(scale, min=self.minimum_scale)
+        # Observed zeros count towards the mean but cannot define a divisor.
+        scale = torch.where(ts_sum == 0, default_scale, scale)
+        minimum = self.minimum_scale
+        if data.dtype == torch.float16:
+            minimum = max(minimum, torch.finfo(torch.float16).tiny)
+        scale = scale.clamp_min(minimum)
+        if data.dtype == torch.float16:
+            scale = scale.to(data.dtype)
 
         scaled_data = data / scale
 
