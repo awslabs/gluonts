@@ -187,6 +187,42 @@ def test_linear_interpolation() -> None:
         np.abs(exact - _linear_interpolation(x_coord, y_coord, x)) <= tol
     )
 
+    # Boundary knots must return exact endpoint values without unpacking error.
+    np.testing.assert_allclose(
+        _linear_interpolation(x_coord, y_coord, x_coord[0]), y_coord[0]
+    )
+    np.testing.assert_allclose(
+        _linear_interpolation(x_coord, y_coord, x_coord[-1]), y_coord[-1]
+    )
+
+
+def test_quantile_forecast_noncanonical_and_unsorted_keys() -> None:
+    # Trailing-zero key ("0.20") must resolve when queried via float or pXX.
+    qf_trailing_zero = QuantileForecast(
+        forecast_arrays=np.array([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]]),
+        start_date=START_DATE,
+        forecast_keys=["0.20", "0.5", "0.8"],
+    )
+    np.testing.assert_allclose(qf_trailing_zero.quantile(0.2), [1.0, 2.0])
+    np.testing.assert_allclose(qf_trailing_zero.quantile("p20"), [1.0, 2.0])
+    np.testing.assert_allclose(qf_trailing_zero.quantile("0.20"), [1.0, 2.0])
+
+    # Non-lexicographically-ordered keys (e.g. ".2" vs "0.1" or scientific
+    # notation "1e-2" vs "0.1") must be sorted numerically for interpolation.
+    qf_dot = QuantileForecast(
+        forecast_arrays=np.array([[2.0, 2.0], [1.0, 1.0], [9.0, 9.0]]),
+        start_date=START_DATE,
+        forecast_keys=[".2", "0.1", "0.9"],
+    )
+    np.testing.assert_allclose(qf_dot.quantile(0.5), [5.0, 5.0])
+
+    qf_sci = QuantileForecast(
+        forecast_arrays=np.array([[0.1, 0.1], [1.0, 1.0], [9.0, 9.0]]),
+        start_date=START_DATE,
+        forecast_keys=["1e-2", "0.1", "0.9"],
+    )
+    np.testing.assert_allclose(qf_sci.quantile(0.5), [5.0, 5.0])
+
 
 def test_exponential_left_tail_approximation() -> None:
     tol = 1e-5

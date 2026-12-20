@@ -40,7 +40,7 @@ def _linear_interpolation(
     assert len(xs) == len(ys)
     assert len(xs) >= 2
 
-    if x < xs[0]:
+    if x <= xs[0]:
         idx = 1
     elif x > xs[-1]:
         idx = len(xs) - 1
@@ -617,16 +617,19 @@ class QuantileForecast(Forecast):
         self._nan_out = np.array([np.nan] * self.prediction_length)
 
     def quantile(self, inference_quantile: Union[float, str]) -> np.ndarray:
-        sorted_forecast_dict = dict(sorted(self._forecast_dict.items()))
-        sorted_forecast_dict.pop("mean", None)
-        quantiles = [float(q) for q in sorted_forecast_dict.keys()]
-        quantile_predictions = list(sorted_forecast_dict.values())
-
+        quantile_map = {
+            float(q): val
+            for q, val in self._forecast_dict.items()
+            if q != "mean"
+        }
         inference_quantile = Quantile.parse(inference_quantile).value
 
-        if len(quantiles) < 2 or inference_quantile in quantiles:
-            q_str = Quantile.parse(inference_quantile).name
-            return self._forecast_dict.get(q_str, self._nan_out)
+        if len(quantile_map) < 2 or inference_quantile in quantile_map:
+            return quantile_map.get(inference_quantile, self._nan_out)
+
+        sorted_quantiles = sorted(quantile_map.items())
+        quantiles = [q for q, _ in sorted_quantiles]
+        quantile_predictions = [val for _, val in sorted_quantiles]
 
         exp_tail_approximation = ExponentialTailApproximation(
             quantiles, quantile_predictions
