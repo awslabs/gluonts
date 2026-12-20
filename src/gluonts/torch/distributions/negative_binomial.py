@@ -19,6 +19,7 @@ from torch.distributions import Distribution
 from torch.distributions import NegativeBinomial as TorchNegativeBinomial
 
 from gluonts.util import lazy_property
+from scipy.special import expit
 from scipy.stats import nbinom
 
 
@@ -41,6 +42,7 @@ class NegativeBinomial(TorchNegativeBinomial):
         logits: Optional[Union[float, torch.Tensor]] = None,
         validate_args=None,
     ):
+        self._from_logits = logits is not None
         super().__init__(
             total_count=total_count,
             probs=probs,
@@ -60,10 +62,13 @@ class NegativeBinomial(TorchNegativeBinomial):
 
     @lazy_property
     def scipy_nbinom(self):
-        return nbinom(
-            n=self.total_count.detach().cpu().numpy(),
-            p=1.0 - self.probs.detach().cpu().numpy(),
-        )
+        # SciPy uses the complementary probability. For large logits,
+        # subtracting the rounded probability from one can give zero.
+        if self._from_logits:
+            p = expit(-self.logits.detach().cpu().double().numpy())
+        else:
+            p = 1.0 - self.probs.detach().cpu().double().numpy()
+        return nbinom(n=self.total_count.detach().cpu().numpy(), p=p)
 
 
 class NegativeBinomialOutput(DistributionOutput):
@@ -91,7 +96,7 @@ class NegativeBinomialOutput(DistributionOutput):
         total_count, logits = distr_args
 
         if scale is not None:
-            logits += scale.log()
+            logits = logits + scale.log()
 
         return NegativeBinomial(total_count=total_count, logits=logits)
 

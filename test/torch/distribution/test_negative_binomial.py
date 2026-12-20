@@ -16,7 +16,10 @@ import pytest
 import numpy as np
 import torch
 
-from gluonts.torch.distributions.negative_binomial import NegativeBinomial
+from gluonts.torch.distributions.negative_binomial import (
+    NegativeBinomial,
+    NegativeBinomialOutput,
+)
 
 
 @pytest.mark.parametrize("probs", [0.05, 0.5, 0.8])
@@ -59,3 +62,45 @@ def test_custom_neg_bin_icdf(total_count, probs, value):
     scipy_icdf = scipy_dist.ppf(np.asarray(value))
 
     assert np.allclose(torch_icdf, scipy_icdf)
+
+
+def test_large_logits_geometric_quantile():
+    # With one success, the quantile has a closed form.
+    logits = torch.tensor([20.0, 26.724], dtype=torch.float32)
+    dist = NegativeBinomial(total_count=1, logits=logits)
+    assert torch.all(dist.probs == 1)
+    u = torch.tensor([0.5, 0.328], dtype=torch.float64)
+    expected = (
+        torch.ceil(-torch.log1p(-u) / torch.log1p(torch.exp(-logits.double())))
+        - 1
+    )
+    actual = dist.icdf(u)
+    torch.testing.assert_close(actual, expected, rtol=1e-8, atol=1)
+    torch.testing.assert_close(dist.cdf(actual), u, rtol=1e-7, atol=1e-8)
+
+
+def test_negative_binomial_probability_endpoints():
+    probs = torch.tensor([0.0, 0.25, 0.75])
+    dist = NegativeBinomial(total_count=2, probs=probs)
+    # Accessing logits clamps zero probabilities. The original distribution
+    # must still put all its mass at zero for the first batch member.
+    _ = dist.logits
+    actual = dist.cdf(torch.zeros(3, dtype=torch.float64))
+    torch.testing.assert_close(actual, (1 - probs.double()).square())
+    assert actual[0] == 1
+
+
+def test_negative_binomial_scaling_preserves_logits_and_gradients():
+    output = NegativeBinomialOutput()
+    logits = torch.tensor([[0.2, -0.7], [0.4, 1.0]], requires_grad=True)
+    count = torch.tensor([[1.0], [2.0]])
+    args = (count, logits)
+    mean = count * logits.detach().exp()
+    scale = torch.tensor([[0.5], [3.0]])
+
+    scaled = output.distribution(args, scale=scale)
+    unscaled = output.distribution(args)
+    torch.testing.assert_close(scaled.mean, mean * scale)
+    torch.testing.assert_close(unscaled.mean, mean)
+    (scaled.mean + unscaled.mean).sum().backward()
+    torch.testing.assert_close(logits.grad, mean * (1 + scale))
