@@ -255,3 +255,37 @@ def test_multivariate_grouper_with_test_data() -> None:
     mismatch_grouper = MultivariateGrouper(num_test_dates=5, max_target_dim=2)
     with pytest.raises(ValueError, match="num_test_dates"):
         mismatch_grouper(test_ds)
+
+
+def test_multivariate_grouper_date_major_ragged_starts():
+    jan1 = pd.Period("2023-01-01", freq="D")
+    jan2 = pd.Period("2023-01-02", freq="D")
+    jan4 = pd.Period("2023-01-04", freq="D")
+    jan5 = pd.Period("2023-01-05", freq="D")
+    # Date-major order: A/B ending Jan 3, then A/B ending Jan 4.
+    # A starts Jan 1 (len 3, 4) and B starts Jan 2 (len 2, 3).
+    pairs = [
+        (
+            {"start": jan1, "target": np.array([1.0, 2.0, 3.0])},
+            {"start": jan4, "target": np.array([4.0])},
+        ),
+        (
+            {"start": jan2, "target": np.array([20.0, 30.0])},
+            {"start": jan4, "target": np.array([40.0])},
+        ),
+        (
+            {"start": jan1, "target": np.array([1.0, 2.0, 3.0, 4.0])},
+            {"start": jan5, "target": np.array([5.0])},
+        ),
+        (
+            {"start": jan2, "target": np.array([20.0, 30.0, 40.0])},
+            {"start": jan5, "target": np.array([50.0])},
+        ),
+    ]
+    grouper = MultivariateGrouper(num_test_dates=2)
+    grouped = grouper(pairs)
+    assert len(grouped) == 2
+    assert grouped[0][0]["target"].shape == (2, 3)
+    np.testing.assert_array_equal(grouped[0][1]["target"], [[4.0], [40.0]])
+    assert grouped[1][0]["target"].shape == (2, 4)
+    np.testing.assert_array_equal(grouped[1][1]["target"], [[5.0], [50.0]])

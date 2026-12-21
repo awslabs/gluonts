@@ -132,30 +132,12 @@ class MultivariateGrouper:
             )
             assert len(labels) % num_dates == 0
             num_series = len(labels) // num_dates
-
-            is_series_major = False
-            if num_dates > 1 and num_series > 1:
-                end_0 = (
-                    inputs[0][FieldName.START]
-                    + len(inputs[0][FieldName.TARGET])
-                    - 1
-                )
-                end_1 = (
-                    inputs[1][FieldName.START]
-                    + len(inputs[1][FieldName.TARGET])
-                    - 1
-                )
-                if end_0 != end_1 or len(inputs[0][FieldName.TARGET]) != len(
-                    inputs[1][FieldName.TARGET]
-                ):
-                    is_series_major = True
+            window_indices = self._test_window_indices(
+                inputs, num_dates, num_series
+            )
 
             all_grouped_labels = []
-            for d in range(num_dates):
-                if is_series_major:
-                    indices = [d + s * num_dates for s in range(num_series)]
-                else:
-                    indices = [d * num_series + s for s in range(num_series)]
+            for indices in window_indices:
                 date_labels = [labels[idx] for idx in indices]
                 lbl_dict = dict(date_labels[0])
                 lbl_dict[FieldName.TARGET] = np.vstack(
@@ -250,30 +232,13 @@ class MultivariateGrouper:
         num_dates = self.num_test_dates
         num_series = len(grouped_data[FieldName.TARGET]) // num_dates
         targets = grouped_data[FieldName.TARGET]
-
-        is_series_major = False
-        if num_dates > 1 and num_series > 1:
-            end_0 = (
-                dataset_list[0][FieldName.START]
-                + len(dataset_list[0][FieldName.TARGET])
-                - 1
-            )
-            end_1 = (
-                dataset_list[1][FieldName.START]
-                + len(dataset_list[1][FieldName.TARGET])
-                - 1
-            )
-            if end_0 != end_1 or len(targets[0]) != len(targets[1]):
-                is_series_major = True
+        window_indices = self._test_window_indices(
+            dataset_list, num_dates, num_series
+        )
 
         fields = next(iter(dataset_list), {}).keys()
         all_entries = list()
-        for d in range(num_dates):
-            if is_series_major:
-                indices = [d + s * num_dates for s in range(num_series)]
-            else:
-                indices = [d * num_series + s for s in range(num_series)]
-
+        for indices in window_indices:
             dataset_at_test_date = [targets[idx] for idx in indices]
             entries_at_test_date = [dataset_list[idx] for idx in indices]
 
@@ -317,6 +282,32 @@ class MultivariateGrouper:
             ),
             fill_value=self.test_fill_rule(ts),
         ).values
+
+    @staticmethod
+    def _test_window_indices(
+        entries: list, num_dates: int, num_series: int
+    ) -> list:
+        is_series_major = False
+        if num_dates > 1 and num_series > 1:
+            end_0 = (
+                entries[0][FieldName.START]
+                + len(entries[0][FieldName.TARGET])
+                - 1
+            )
+            end_1 = (
+                entries[1][FieldName.START]
+                + len(entries[1][FieldName.TARGET])
+                - 1
+            )
+            is_series_major = end_0 != end_1
+        return [
+            (
+                [d + s * num_dates for s in range(num_series)]
+                if is_series_major
+                else [d * num_series + s for s in range(num_series)]
+            )
+            for d in range(num_dates)
+        ]
 
     @staticmethod
     def _transform_target(funcs, dataset: Dataset) -> DataEntry:
