@@ -419,14 +419,18 @@ class Evaluator:
         else:
             try:
                 median_val = forecast.quantile(0.5)
-                if hasattr(median_val, "ndim") and median_val.ndim > 1:
-                    assert median_val.shape[-1] <= 1, (
-                        f"Evaluator is designed for univariate forecasts, but got "
-                        f"forecast with shape {median_val.shape}. "
-                        "Use MultivariateEvaluator for multivariate forecasts."
-                    )
             except Exception:
-                pass
+                median_val = None
+            if (
+                median_val is not None
+                and hasattr(median_val, "ndim")
+                and median_val.ndim > 1
+            ):
+                assert median_val.shape[-1] <= 1, (
+                    f"Evaluator is designed for univariate forecasts, but got "
+                    f"forecast with shape {median_val.shape}. "
+                    "Use MultivariateEvaluator for multivariate forecasts."
+                )
 
         if not validate_forecast(forecast, self.quantiles):
             if self.allow_nan_forecast:

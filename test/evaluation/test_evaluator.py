@@ -1159,3 +1159,22 @@ def test_multivariate_evaluator_get_metrics_per_ts_assertion():
         AssertionError, match="Evaluator is designed for univariate"
     ):
         evaluator.get_metrics_per_ts(time_series, forecast)
+
+
+def test_univariate_assertion_custom_forecast_without_dim():
+    class CustomMultivariateForecast:
+        def dim(self):
+            raise NotImplementedError
+
+        def quantile(self, q):
+            return np.ones((2, 2))
+
+    evaluator = Evaluator(seasonality=1)
+    time_series = pd.Series(
+        [1.0, 2.0, 3.0],
+        index=pd.period_range("2023-01-01", periods=3, freq="h"),
+    )
+    with pytest.raises(
+        AssertionError, match="Evaluator is designed for univariate forecasts"
+    ):
+        evaluator.get_metrics_per_ts(time_series, CustomMultivariateForecast())
