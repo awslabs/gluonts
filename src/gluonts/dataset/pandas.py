@@ -333,6 +333,23 @@ def pair_with_item_id(obj: Union[tuple, pd.DataFrame, pd.Series]):
     raise ValueError("input must be a pair, or a pandas Series or DataFrame.")
 
 
+_MONTHS = (
+    "JAN",
+    "FEB",
+    "MAR",
+    "APR",
+    "MAY",
+    "JUN",
+    "JUL",
+    "AUG",
+    "SEP",
+    "OCT",
+    "NOV",
+    "DEC",
+)
+_START_ANCHORED_BASES = {"YS", "AS", "QS"}
+
+
 def to_period_freq(freq: Any) -> str:
     """
     Convert a frequency specification (such as year/month/quarter start frequencies
@@ -372,6 +389,11 @@ def to_period_freq(freq: Any) -> str:
     }
     if base_code in period_map:
         mapped_base = period_map[base_code]
+        if base_code in _START_ANCHORED_BASES and suffix.startswith("-"):
+            month = suffix[1:].upper()
+            if month in _MONTHS:
+                end_month = _MONTHS[(_MONTHS.index(month) - 1) % 12]
+                suffix = f"-{end_month}"
         return f"{prefix}{mapped_base}{suffix}"
     return f"{prefix}{code}"
 
