@@ -79,9 +79,8 @@ class DeepARModel(nn.Module):
     scaling
         Whether to apply mean scaling to the observations (target).
     default_scale
-        Default scale that is applied if the context length window is
-        completely unobserved. If not set, the scale in this case will be
-        the mean scale in the batch.
+        Scale used when the context window has no observations or all
+        observed values are zero (default: 1.0).
     num_parallel_samples
         Number of samples to produce when unrolling the RNN in the prediction
         time range.

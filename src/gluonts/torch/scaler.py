@@ -39,8 +39,8 @@ class MeanScaler(Scaler):
         controls whether to retain dimension ``dim`` (of length 1) in the
         scale tensor, or suppress it.
     default_scale
-        scale for missing or all-zero histories. Defaults to the batch
-        mean absolute observation per channel, or one if that is zero.
+        scale used when observations are missing or all observed values
+        are zero (default: 1.0).
     minimum_scale
         minimum possible scale that is used for any item.
     """
@@ -70,19 +70,8 @@ class MeanScaler(Scaler):
         num_observed = observed_indicator.sum(self.dim, keepdim=True)
         scale = ts_sum / num_observed.clamp_min(1)
 
-        if self.default_scale is None:
-            # Preserve the time axis for both (N, T, C) and (N, C, T).
-            batch_sum = ts_sum.sum(dim=0, keepdim=True)
-            batch_count = num_observed.sum(dim=0, keepdim=True)
-            batch_scale = batch_sum / batch_count.clamp_min(1)
-            default_scale = torch.where(
-                batch_sum > 0, batch_scale, torch.ones_like(batch_scale)
-            )
-        else:
-            default_scale = torch.full_like(scale, self.default_scale)
-
-        # Observed zeros count towards the mean but cannot define a divisor.
-        scale = torch.where(ts_sum == 0, default_scale, scale)
+        fallback = 1.0 if self.default_scale is None else self.default_scale
+        scale = torch.where(ts_sum > 0, scale, fallback)
         minimum = self.minimum_scale
         if data.dtype == torch.float16:
             minimum = max(minimum, torch.finfo(torch.float16).tiny)

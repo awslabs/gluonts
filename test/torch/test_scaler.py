@@ -37,7 +37,7 @@ test_cases = [
                 [0.0] * 50,
             ]
         ),
-        torch.Tensor([1.0, 3.0, 1.5, 1.00396824, 1.00396824]),
+        torch.Tensor([1.0, 3.0, 1.5, 1.0, 1.0]),
     ),
     (
         scaler.MeanScaler(default_scale=0.5),
@@ -81,7 +81,7 @@ test_cases = [
                 [0.0] * 50,
             ]
         ),
-        torch.Tensor([1.0, 3.0, 1.5, 1.00396824, 1.00396824]).unsqueeze(1),
+        torch.Tensor([1.0, 3.0, 1.5, 1.0, 1.0]).unsqueeze(1),
     ),
     (
         scaler.MeanScaler(),
@@ -101,7 +101,7 @@ test_cases = [
                 [1.0] * 10 + [0.0] * 30 + [1.0] * 10,
             ]
         ),
-        torch.Tensor([135.0, 32.0, 73.00454712, 2.5e-2]),
+        torch.Tensor([135.0, 32.0, 1.0, 2.5e-2]),
     ),
     (
         scaler.MeanScaler(),
@@ -218,11 +218,11 @@ def test_stdscaler_no_overflow_large_values():
 
 @pytest.mark.parametrize("dim", [1, -1])
 @pytest.mark.parametrize("keepdim", [False, True])
-def test_mean_scaler_channel_fallback(dim, keepdim):
+def test_mean_scaler_batch_independence(dim, keepdim):
     data = torch.tensor(
         [
             [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]],
-            [[1.0, 0.0, 2.0], [0.0, 0.0, 6.0]],
+            [[1.0, 100.0, 2.0], [0.0, 200.0, 6.0]],
         ]
     )
     # The first series has one observed zero, one entirely missing
@@ -234,10 +234,12 @@ def test_mean_scaler_channel_fallback(dim, keepdim):
     if dim == -1:
         data = data.transpose(1, 2)
         observed = observed.transpose(1, 2)
-    scaled, loc, scale = scaler.MeanScaler(dim=dim, keepdim=keepdim)(
-        data, observed
-    )
-    expected = torch.tensor([[1 / 3, 1.0, 2.0], [0.5, 1.0, 4.0]])
+    s = scaler.MeanScaler(dim=dim, keepdim=keepdim)
+    scaled, loc, scale = s(data, observed)
+    _, _, single_scale = s(data[:1], observed[:1])
+
+    torch.testing.assert_close(scale[:1], single_scale)
+    expected = torch.tensor([[1.0, 1.0, 1.0], [0.5, 150.0, 4.0]])
     torch.testing.assert_close(
         scale, expected.unsqueeze(dim) if keepdim else expected
     )
@@ -247,20 +249,8 @@ def test_mean_scaler_channel_fallback(dim, keepdim):
 
 def test_mean_scaler_half_precision():
     data = torch.tensor([[0.0, 0.0], [40000.0, 40000.0]], dtype=torch.float16)
-    scaled, _, scale = scaler.MeanScaler(default_scale=1.0)(
-        data, torch.ones_like(data)
-    )
+    scaled, _, scale = scaler.MeanScaler()(data, torch.ones_like(data))
     torch.testing.assert_close(scale, data.new_tensor([1.0, 40000.0]))
     torch.testing.assert_close(
         scaled, data.new_tensor([[0.0, 0.0], [1.0, 1.0]])
     )
-
-
-@pytest.mark.parametrize("dtype", [torch.float16, torch.float32])
-def test_mean_scaler_zero_history_followed_by_sale(dtype):
-    history = torch.zeros(1, 28, dtype=dtype)
-    scaled, _, scale = scaler.MeanScaler()(history, torch.ones_like(history))
-    torch.testing.assert_close(scaled, history)
-    # Autoregressive models reuse this scale for subsequent lagged values.
-    sale = torch.ones(1, dtype=dtype)
-    torch.testing.assert_close(sale / scale, sale)
