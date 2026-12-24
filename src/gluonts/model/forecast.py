@@ -617,11 +617,21 @@ class QuantileForecast(Forecast):
         self._nan_out = np.array([np.nan] * self.prediction_length)
 
     def quantile(self, inference_quantile: Union[float, str]) -> np.ndarray:
-        quantile_map = {
-            float(q): val
-            for q, val in self._forecast_dict.items()
-            if q != "mean"
-        }
+        quantile_map: Dict[float, np.ndarray] = {}
+        seen_keys: Dict[float, str] = {}
+        for q, val in self._forecast_dict.items():
+            if q == "mean":
+                continue
+            q_val = float(q)
+            if q_val in quantile_map and not np.array_equal(
+                quantile_map[q_val], val, equal_nan=True
+            ):
+                raise ValueError(
+                    "Conflicting forecast values for duplicate quantile "
+                    f"{q_val} (keys {seen_keys[q_val]!r} and {q!r})."
+                )
+            quantile_map[q_val] = val
+            seen_keys[q_val] = q
         inference_quantile = Quantile.parse(inference_quantile).value
 
         if len(quantile_map) < 2 or inference_quantile in quantile_map:

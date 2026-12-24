@@ -223,6 +223,33 @@ def test_quantile_forecast_noncanonical_and_unsorted_keys() -> None:
     )
     np.testing.assert_allclose(qf_sci.quantile(0.5), [5.0, 5.0])
 
+    # Conflicting numeric aliases (e.g. "0.2" and "0.20" with different rows)
+    # must raise ValueError regardless of key ordering.
+    for keys, rows in [
+        (["0.2", "0.20", "0.8"], [[2.0], [3.0], [8.0]]),
+        (["0.20", "0.2", "0.8"], [[3.0], [2.0], [8.0]]),
+    ]:
+        qf_conflict = QuantileForecast(
+            forecast_arrays=np.array(rows),
+            start_date=START_DATE,
+            forecast_keys=keys,
+        )
+        with pytest.raises(ValueError, match="Conflicting forecast values"):
+            qf_conflict.quantile(0.2)
+        with pytest.raises(ValueError, match="Conflicting forecast values"):
+            qf_conflict.quantile(0.5)
+
+    # Identical values under numeric aliases deduplicate deterministically.
+    for keys in (["0.2", "0.20", "0.8"], ["0.20", "0.2", "0.8"]):
+        qf_same = QuantileForecast(
+            forecast_arrays=np.array([[2.0], [2.0], [8.0]]),
+            start_date=START_DATE,
+            forecast_keys=keys,
+        )
+        np.testing.assert_allclose(qf_same.quantile(0.2), [2.0])
+        np.testing.assert_allclose(qf_same.quantile("p20"), [2.0])
+        np.testing.assert_allclose(qf_same.quantile(0.5), [5.0])
+
 
 def test_exponential_left_tail_approximation() -> None:
     tol = 1e-5
