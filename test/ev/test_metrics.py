@@ -32,6 +32,7 @@ from gluonts.ev.metrics import (
     ND,
     RMSE,
     NRMSE,
+    sum_num_masked_target_values,
 )
 from gluonts.ev.ts_stats import seasonal_error
 
@@ -179,3 +180,16 @@ def test_metric_nan(metric: MetricDefinition, axis: Optional[tuple]):
 
     assert result.shape == expected.shape
     assert np.allclose(result, expected, equal_nan=True)
+
+
+@pytest.mark.parametrize("axis", [None, (0, 1), (0,), (1,), ()])
+def test_masked_target_counts_across_batches(axis):
+    # The first batch uses NumPy's scalar nomask sentinel.
+    batches = [
+        {"label": np.ma.array([[1, 2], [3, 4]])},
+        {"label": np.ma.array([[5, 6]], mask=[[True, False]])},
+    ]
+    metric = sum_num_masked_target_values(axis=axis)
+    actual = metric.update_all(iter(batches)).get()
+    expected = np.array([[0, 0], [0, 0], [1, 0]]).sum(axis=axis)
+    np.testing.assert_array_equal(actual, expected)
