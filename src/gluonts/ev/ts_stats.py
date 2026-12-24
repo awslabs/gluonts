@@ -25,7 +25,7 @@ def seasonal_error(
 
     time_length = time_series.shape[time_axis]
 
-    if seasonality > time_length:
+    if seasonality >= time_length:
         seasonality = 1
 
     y_t = np.take(time_series, range(seasonality, time_length), axis=time_axis)

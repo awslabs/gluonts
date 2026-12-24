@@ -187,6 +187,69 @@ def test_linear_interpolation() -> None:
         np.abs(exact - _linear_interpolation(x_coord, y_coord, x)) <= tol
     )
 
+    # Boundary knots must return exact endpoint values without unpacking error.
+    np.testing.assert_allclose(
+        _linear_interpolation(x_coord, y_coord, x_coord[0]), y_coord[0]
+    )
+    np.testing.assert_allclose(
+        _linear_interpolation(x_coord, y_coord, x_coord[-1]), y_coord[-1]
+    )
+
+
+def test_quantile_forecast_noncanonical_and_unsorted_keys() -> None:
+    # Trailing-zero key ("0.20") must resolve when queried via float or pXX.
+    qf_trailing_zero = QuantileForecast(
+        forecast_arrays=np.array([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]]),
+        start_date=START_DATE,
+        forecast_keys=["0.20", "0.5", "0.8"],
+    )
+    np.testing.assert_allclose(qf_trailing_zero.quantile(0.2), [1.0, 2.0])
+    np.testing.assert_allclose(qf_trailing_zero.quantile("p20"), [1.0, 2.0])
+    np.testing.assert_allclose(qf_trailing_zero.quantile("0.20"), [1.0, 2.0])
+
+    # Non-lexicographically-ordered keys (e.g. ".2" vs "0.1" or scientific
+    # notation "1e-2" vs "0.1") must be sorted numerically for interpolation.
+    qf_dot = QuantileForecast(
+        forecast_arrays=np.array([[2.0, 2.0], [1.0, 1.0], [9.0, 9.0]]),
+        start_date=START_DATE,
+        forecast_keys=[".2", "0.1", "0.9"],
+    )
+    np.testing.assert_allclose(qf_dot.quantile(0.5), [5.0, 5.0])
+
+    qf_sci = QuantileForecast(
+        forecast_arrays=np.array([[0.1, 0.1], [1.0, 1.0], [9.0, 9.0]]),
+        start_date=START_DATE,
+        forecast_keys=["1e-2", "0.1", "0.9"],
+    )
+    np.testing.assert_allclose(qf_sci.quantile(0.5), [5.0, 5.0])
+
+    # Conflicting numeric aliases (e.g. "0.2" and "0.20" with different rows)
+    # must raise ValueError regardless of key ordering.
+    for keys, rows in [
+        (["0.2", "0.20", "0.8"], [[2.0], [3.0], [8.0]]),
+        (["0.20", "0.2", "0.8"], [[3.0], [2.0], [8.0]]),
+    ]:
+        qf_conflict = QuantileForecast(
+            forecast_arrays=np.array(rows),
+            start_date=START_DATE,
+            forecast_keys=keys,
+        )
+        with pytest.raises(ValueError, match="Conflicting forecast values"):
+            qf_conflict.quantile(0.2)
+        with pytest.raises(ValueError, match="Conflicting forecast values"):
+            qf_conflict.quantile(0.5)
+
+    # Identical values under numeric aliases deduplicate deterministically.
+    for keys in (["0.2", "0.20", "0.8"], ["0.20", "0.2", "0.8"]):
+        qf_same = QuantileForecast(
+            forecast_arrays=np.array([[2.0], [2.0], [8.0]]),
+            start_date=START_DATE,
+            forecast_keys=keys,
+        )
+        np.testing.assert_allclose(qf_same.quantile(0.2), [2.0])
+        np.testing.assert_allclose(qf_same.quantile("p20"), [2.0])
+        np.testing.assert_allclose(qf_same.quantile(0.5), [5.0])
+
 
 def test_exponential_left_tail_approximation() -> None:
     tol = 1e-5

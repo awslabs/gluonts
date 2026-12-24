@@ -216,3 +216,12 @@ def test_scaled_quantile_loss():
             )
 
             np.testing.assert_almost_equal(actual, expected)
+
+
+def test_seasonal_error_equal_to_length():
+    series = np.array([1.0, 2.0, 4.0, 7.0])
+    # When seasonality == time_length, seasonal_error should fall back to
+    # seasonality=1 just like when seasonality > time_length.
+    expected = seasonal_error(series, seasonality=1)
+    actual = seasonal_error(series, seasonality=len(series))
+    np.testing.assert_allclose(actual, expected)
