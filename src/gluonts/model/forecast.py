@@ -614,7 +614,7 @@ class QuantileForecast(Forecast):
         self._forecast_dict = {
             k: self.forecast_array[i] for i, k in enumerate(self.forecast_keys)
         }
-        self._nan_out = np.array([np.nan] * self.prediction_length)
+        self._nan_out = np.full(shape[1:], np.nan)
 
     def quantile(self, inference_quantile: Union[float, str]) -> np.ndarray:
         sorted_forecast_dict = dict(sorted(self._forecast_dict.items()))

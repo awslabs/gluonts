@@ -92,6 +92,21 @@ def test_mean_only_forecast():
     assert np.equal(forecast.mean, 1).all()
 
 
+@pytest.mark.parametrize("key", ["mean", "0.5"])
+@pytest.mark.parametrize("target_shape", [(), (1,), (3,)])
+def test_unavailable_quantile_has_shape_of_forecast(key, target_shape):
+    forecast = QuantileForecast(
+        forecast_arrays=np.ones(shape=(1, 12, *target_shape)),
+        start_date=START_DATE,
+        forecast_keys=[key],
+    )
+
+    quantile = forecast.quantile(0.9)
+
+    assert quantile.shape == (12, *target_shape)
+    assert np.isnan(quantile).all()
+
+
 @pytest.mark.parametrize(
     "forecast, exp_index",
     [
