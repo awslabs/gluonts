@@ -56,6 +56,24 @@ def test_time_series_slice():
 
 
 @pytest.mark.parametrize(
+    "field_name",
+    [FieldName.PAST_FEAT_DYNAMIC_REAL, FieldName.PAST_FEAT_DYNAMIC_CAT],
+)
+def test_past_features_stay_aligned_with_target(field_name):
+    entry = {
+        "start": pd.Period("2021-02-03", "D"),
+        "target": np.arange(100),
+        field_name: np.arange(100).reshape(1, -1),
+    }
+    train, template = split([entry], offset=-20)
+    test_data = template.generate_instances(
+        prediction_length=5, windows=4, max_history=10
+    )
+    for ts in [*train, *test_data.input, *test_data.label]:
+        np.testing.assert_array_equal(ts[field_name][0], ts["target"])
+
+
+@pytest.mark.parametrize(
     "start, end, count",
     [
         (

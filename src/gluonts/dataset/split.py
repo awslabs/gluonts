@@ -203,6 +203,11 @@ def slice_data_entry(
             FieldName.PAST_FEAT_DYNAMIC_REAL
         ][:, slice_]
 
+    if FieldName.PAST_FEAT_DYNAMIC_CAT in sliced_entry:
+        sliced_entry[FieldName.PAST_FEAT_DYNAMIC_CAT] = sliced_entry[
+            FieldName.PAST_FEAT_DYNAMIC_CAT
+        ][:, slice_]
+
     return sliced_entry
 
 
