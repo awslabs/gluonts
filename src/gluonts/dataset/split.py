@@ -133,8 +133,11 @@ def to_integer_slice(slice_: slice, start: pd.Period) -> slice:
         return slice_
 
     if isinstance(slice_.start, pd.Period):
-        start_offset = (slice_.start - start).n
-        assert start_offset >= 0
+        # Period differences count base units, not observations. Round
+        # up to the first observation at or after the lower bound.
+        delta = (slice_.start - start).n
+        assert delta >= 0
+        start_offset = (delta + start.freq.n - 1) // start.freq.n
     elif start_is_int:
         start_offset = slice_.start
     else:
@@ -144,7 +147,8 @@ def to_integer_slice(slice_: slice, start: pd.Period) -> slice:
         )
 
     if isinstance(slice_.stop, pd.Period):
-        stop_offset = (slice_.stop - start).n + 1
+        # Convert the inclusive bound before checking for negative offsets.
+        stop_offset = (slice_.stop - start).n // start.freq.n + 1
         assert stop_offset >= 0
     elif stop_is_int:
         stop_offset = slice_.stop
