@@ -24,6 +24,36 @@ from gluonts.dataset.split import (
 )
 
 
+@pytest.mark.parametrize("freq", ["2h", "30min", "2D"])
+def test_period_slice_with_frequency_multiple(freq):
+    start = pd.Period("2024-01-01", freq=freq)
+    entry = {
+        "start": start,
+        "target": np.arange(8),
+        "feat_dynamic_real": np.arange(10)[None, :],
+    }
+    result = slice_data_entry(
+        entry, slice(start + 1, start + 3), prediction_length=2
+    )
+    assert result["start"] == start + 1
+    np.testing.assert_array_equal(result["target"], [1, 2, 3])
+    np.testing.assert_array_equal(
+        result["feat_dynamic_real"], [[1, 2, 3, 4, 5]]
+    )
+
+
+def test_period_slice_between_observations():
+    entry = {
+        "start": pd.Period("2024-01-01 00:00", freq="2h"),
+        "target": np.arange(6),
+    }
+    lower = pd.Period("2024-01-01 01:00", freq="2h")
+    upper = pd.Period("2024-01-01 05:00", freq="2h")
+    result = slice_data_entry(entry, slice(lower, upper))
+    assert result["start"] == entry["start"] + 1
+    np.testing.assert_array_equal(result["target"], [1, 2])
+
+
 def test_time_series_slice():
     entry = {
         "start": pd.Period("2021-02-03", "D"),
