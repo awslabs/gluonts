@@ -256,3 +256,24 @@ def test_data_nan():
             axis=axis,
         )
         assert not np.any(df1.isna())
+
+
+@pytest.mark.parametrize("batch_size", [1, 2, 100])
+@pytest.mark.parametrize("num_forecasts", [0, 1, 4, 6])
+def test_evaluate_forecasts_refuses_a_count_mismatch(
+    batch_size, num_forecasts
+):
+    _, test_template = split(_test_univariate_dataset, offset=-12)
+    test_data = test_template.generate_instances(prediction_length=3)
+    predictor = SeasonalNaivePredictor(prediction_length=3, season_length=1)
+    forecasts = list(predictor.predict(test_data.input))
+    assert len(forecasts) == 5
+    forecasts = (forecasts * 2)[:num_forecasts]
+
+    with pytest.raises(ValueError, match="number of forecasts"):
+        evaluate_forecasts(
+            forecasts,
+            test_data=test_data,
+            metrics=[MSE()],
+            batch_size=batch_size,
+        )
