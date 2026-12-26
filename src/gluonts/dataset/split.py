@@ -147,7 +147,9 @@ def to_integer_slice(slice_: slice, start: pd.Period) -> slice:
         )
 
     if isinstance(slice_.stop, pd.Period):
-        stop_offset = periods_between(start, slice_.stop)
+        # Convert the inclusive bound before checking for negative offsets.
+        stop_offset = (slice_.stop - start).n // start.freq.n + 1
+        assert stop_offset >= 0
     elif stop_is_int:
         stop_offset = slice_.stop
     else:

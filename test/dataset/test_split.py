@@ -54,6 +54,18 @@ def test_period_slice_between_observations():
     np.testing.assert_array_equal(result["target"], [1, 2])
 
 
+@pytest.mark.parametrize("freq", ["D", "2h", "30min"])
+def test_period_slice_stop_before_start(freq):
+    start = pd.Period("2024-01-01", freq=freq)
+    entry = {"start": start, "target": np.arange(4)}
+
+    # The preceding observation gives an exclusive stop of zero.
+    result = slice_data_entry(entry, slice(None, start - 1))
+    assert result["target"].size == 0
+    with pytest.raises(AssertionError):
+        slice_data_entry(entry, slice(None, start - 2))
+
+
 def test_time_series_slice():
     entry = {
         "start": pd.Period("2021-02-03", "D"),
