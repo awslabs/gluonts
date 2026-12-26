@@ -13,6 +13,7 @@
 
 import logging
 from collections import ChainMap
+from itertools import zip_longest
 from typing import Iterable, List, Optional, Union
 from dataclasses import dataclass
 from toolz import first, valmap
@@ -143,9 +144,20 @@ def evaluate_forecasts_raw(
     forecast_batches = batcher(forecasts, batch_size=batch_size)
 
     pbar = tqdm()
-    for input_batch, label_batch, forecast_batch in zip(
+    # ``zip`` would stop at the shorter of forecasts and test entries, and
+    # leave the rest out of every metric without a word.
+    for input_batch, label_batch, forecast_batch in zip_longest(
         input_batches, label_batches, forecast_batches
     ):
+        if (
+            label_batch is None
+            or forecast_batch is None
+            or len(forecast_batch) != len(label_batch)
+        ):
+            raise ValueError(
+                "The number of forecasts does not match the number of"
+                " test entries in test_data"
+            )
         if 0 not in axis:
             index_data.extend(
                 [
