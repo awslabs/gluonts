@@ -118,6 +118,8 @@ class PandasDataset:
             ), "You need to provide `freq` along with `timestamp`"
 
             self.freq = infer_freq(first(pairs)[1].index)
+        else:
+            self.freq = to_period_freq(self.freq)
 
         static_features = maybe.unwrap_or_else(static_features, pd.DataFrame)
 
@@ -332,6 +334,20 @@ def pair_with_item_id(obj: Union[tuple, pd.DataFrame, pd.Series]):
     raise ValueError("input must be a pair, or a pandas Series or DataFrame.")
 
 
+_MONTHS = (
+    "JAN",
+    "FEB",
+    "MAR",
+    "APR",
+    "MAY",
+    "JUN",
+    "JUL",
+    "AUG",
+    "SEP",
+    "OCT",
+    "NOV",
+    "DEC",
+)
 _MONTHLY_PLUS_PERIOD_ALIASES = {
     f"{business}{unit}{anchor}": unit
     for business in ["", "B"]
@@ -341,6 +357,34 @@ _MONTHLY_PLUS_PERIOD_ALIASES = {
 _MONTHLY_PLUS_FREQ = re.compile(
     r"^(\d*)(" + "|".join(_MONTHLY_PLUS_PERIOD_ALIASES) + r")(-[A-Z]{3})?$"
 )
+
+
+def to_period_freq(freq: Any) -> str:
+    """
+    Convert offset aliases (e.g. ``ME``, ``QS-JAN``, ``BYS-JUL``, ``BME``)
+    to the period aliases accepted by ``to_period``, shifting start-anchored
+    month suffixes to the preceding month so period boundaries are preserved.
+    """
+    if hasattr(freq, "freqstr"):
+        freq_str = freq.freqstr
+    elif hasattr(freq, "rule_code"):
+        freq_str = freq.rule_code
+    else:
+        freq_str = str(freq)
+
+    match = _MONTHLY_PLUS_FREQ.match(freq_str)
+    if match is not None:
+        n, base, anchor = match.groups()
+        unit = _MONTHLY_PLUS_PERIOD_ALIASES[base]
+        if anchor and base.endswith("S"):
+            month = anchor[1:]
+            end_month = _MONTHS[(_MONTHS.index(month) - 1) % 12]
+            anchor = f"-{end_month}"
+        elif not (base.endswith("E") and anchor):
+            anchor = ""
+        return f"{n}{unit}{anchor}"
+
+    return freq_str
 
 
 def infer_freq(index: pd.Index) -> str:
@@ -354,16 +398,7 @@ def infer_freq(index: pd.Index) -> str:
             " explicitly."
         )
 
-    # pandas infers offset aliases (e.g. `ME`, `QS-JAN`, `BME`), but
-    # `to_period` requires period aliases (e.g. `M`, `Q`). Start-anchored
-    # offsets use the default anchor of the corresponding period.
-    match = _MONTHLY_PLUS_FREQ.match(freq)
-    if match is not None:
-        n, base, anchor = match.groups()
-        anchor = anchor if base.endswith("E") and anchor else ""
-        freq = f"{n}{_MONTHLY_PLUS_PERIOD_ALIASES[base]}{anchor}"
-
-    return index[:1].to_period(freq).freqstr
+    return index[:1].to_period(to_period_freq(freq)).freqstr
 
 
 def is_uniform(index: pd.PeriodIndex) -> bool:

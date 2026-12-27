@@ -131,15 +131,15 @@ def test_infer_period2(my_dataframe):
         ("BMS", "M"),
         ("QE", "Q-DEC"),
         ("QE-NOV", "Q-NOV"),
-        ("QS", "Q-DEC"),
-        ("QS-OCT", "Q-DEC"),
-        ("QS-NOV", "Q-DEC"),
+        ("QS", "Q-SEP"),
+        ("QS-OCT", "Q-SEP"),
+        ("QS-NOV", "Q-OCT"),
         ("BQE", "Q-DEC"),
-        ("BQS", "Q-DEC"),
+        ("BQS", "Q-SEP"),
         ("YE", "Y-DEC"),
         ("YE-JUN", "Y-JUN"),
         ("YS", "Y-DEC"),
-        ("YS-JUL", "Y-DEC"),
+        ("YS-JUL", "Y-JUN"),
         ("BYE", "Y-DEC"),
         ("BYS", "Y-DEC"),
         ("W", "W-SUN"),
@@ -501,3 +501,109 @@ def test_from_long_dataframe_does_not_mutate_caller_when_index_not_datetime():
     pandas.PandasDataset.from_long_dataframe(df, item_id="item", freq="1D")
 
     pd.testing.assert_index_equal(df.index, original_index)
+
+
+@pytest.mark.parametrize(
+    "freq, expected",
+    [
+        ("YS", "Y"),
+        ("YS-JAN", "Y-DEC"),
+        ("YS-APR", "Y-MAR"),
+        ("YS-JUL", "Y-JUN"),
+        ("2YS", "2Y"),
+        ("BYS", "Y"),
+        ("BYS-JUL", "Y-JUN"),
+        ("MS", "M"),
+        ("BMS", "M"),
+        ("QS", "Q"),
+        ("QS-JAN", "Q-DEC"),
+        ("QS-APR", "Q-MAR"),
+        ("QS-OCT", "Q-SEP"),
+        ("QS-NOV", "Q-OCT"),
+        ("BQS", "Q"),
+        ("BQS-NOV", "Q-OCT"),
+        ("YE", "Y"),
+        ("YE-JAN", "Y-JAN"),
+        ("ME", "M"),
+        ("QE", "Q"),
+        ("QE-MAR", "Q-MAR"),
+        ("D", "D"),
+        ("1D", "1D"),
+        ("2h", "2h"),
+    ],
+)
+def test_to_period_freq(freq, expected):
+    result = pandas.to_period_freq(freq)
+    assert result == expected
+    pd.period_range("2020-01-01", periods=2, freq=result)
+
+
+@pytest.mark.parametrize(
+    "freq, expected_start, expected_end",
+    [
+        ("YS-JAN", pd.Timestamp("2020-01-01"), pd.Timestamp("2020-12-31")),
+        ("YS-APR", pd.Timestamp("2020-04-01"), pd.Timestamp("2021-03-31")),
+        ("YS-JUL", pd.Timestamp("2020-07-01"), pd.Timestamp("2021-06-30")),
+        ("QS-JAN", pd.Timestamp("2020-01-01"), pd.Timestamp("2020-03-31")),
+        ("QS-FEB", pd.Timestamp("2020-02-01"), pd.Timestamp("2020-04-30")),
+        ("QS-APR", pd.Timestamp("2020-01-01"), pd.Timestamp("2020-03-31")),
+        ("QS-NOV", pd.Timestamp("2020-02-01"), pd.Timestamp("2020-04-30")),
+    ],
+)
+def test_to_period_freq_preserves_start_anchored_boundaries(
+    freq, expected_start, expected_end
+):
+    period_freq = pandas.to_period_freq(freq)
+    idx = pd.date_range("2020-01-01", periods=2, freq=freq)
+    df = pd.DataFrame({"target": [1.0, 2.0]}, index=idx)
+    entry = next(iter(pandas.PandasDataset(df, freq=freq)))
+    period = pd.Period(idx[0], freq=period_freq)
+    assert entry["start"] == period
+    assert period.start_time == expected_start
+    assert period.end_time.normalize() == expected_end
+
+
+@pytest.mark.parametrize(
+    "freq",
+    [
+        "YS",
+        "MS",
+        "QS",
+        "YE",
+        "ME",
+        "QE",
+        "BYS",
+        "BMS",
+        "BQS",
+        "BYE",
+        "BME",
+        "BQE",
+    ],
+)
+def test_pandas_dataset_with_explicit_period_frequencies(freq):
+    idx = pd.date_range("2020-01-01", periods=3, freq=freq)
+    df = pd.DataFrame({"target": [1.0, 2.0, 3.0]}, index=idx)
+    ds_explicit = pandas.PandasDataset(df, freq=freq)
+    entry_explicit = next(iter(ds_explicit))
+    assert isinstance(entry_explicit["start"], pd.Period)
+    assert len(entry_explicit["target"]) == 3
+
+
+@pytest.mark.parametrize("freq", ["YS", "MS", "QS"])
+def test_from_long_dataframe_with_period_frequencies(freq):
+    timestamps = pd.date_range("2020-01-01", periods=3, freq=freq).to_list()
+    df = pd.DataFrame(
+        {
+            "time": 2 * timestamps,
+            "target": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+            "item": ["A", "A", "A", "B", "B", "B"],
+        }
+    )
+    ds = pandas.PandasDataset.from_long_dataframe(
+        df, target="target", timestamp="time", item_id="item", freq=freq
+    )
+    entries = list(ds)
+    assert len(entries) == 2
+    for entry in entries:
+        assert isinstance(entry["start"], pd.Period)
+        assert len(entry["target"]) == 3
