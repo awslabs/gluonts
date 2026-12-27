@@ -20,6 +20,7 @@ import pytest
 from gluonts.dataset.common import DataEntry, Dataset
 from gluonts.exceptions import GluonTSDataError
 from gluonts.model.npts import KernelType, NPTSPredictor
+from gluonts.model.npts._model import NPTS
 from gluonts.model.npts._weighted_sampler import WeightedSampler
 from gluonts.util import freq_to_offset
 
@@ -655,3 +656,26 @@ def test_weighted_sampler(frac_zero_weights: float) -> None:
         assert all(
             probs_ix[zeros_ix] == 0.0
         ), "Indices with sampling weight zero are sampled!"
+
+
+def test_missing_targets_cannot_set_the_exponential_scale() -> None:
+    weights = next(
+        NPTS.compute_weights(
+            np.array([[0.0, 800.0, 801.0]]),
+            np.array([[0.0]]),
+            np.array([0]),
+            NPTS.log_distance_kernel(1.0),
+        )
+    )
+    np.testing.assert_allclose(weights, [0.0, 1.0, np.exp(-1.0)])
+
+
+def test_daily_forecast_with_missing_matching_weekday(monkeypatch) -> None:
+    predictor = NPTSPredictor(prediction_length=1)
+    data = {
+        "start": pd.Period("2026-01-04", freq="D"),
+        "target": [np.nan, 900.0, 25.0, np.nan, np.nan, np.nan, np.nan],
+    }
+    monkeypatch.setattr(np.random, "random", lambda n: np.full(n, 0.25))
+    forecast = next(predictor.predict([data], num_samples=1))
+    assert forecast.samples[0, 0] == 25.0

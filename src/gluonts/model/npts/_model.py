@@ -92,8 +92,12 @@ class NPTS:
                 )
 
             if do_exp:
-                # To avoid numerical issues with exponentiation.
-                sampling_weights -= max(sampling_weights)
+                # A missing target must not set the scale. Otherwise all
+                # observed weights can underflow before the mask is applied.
+                sampling_weights[target_isnan_positions] = -np.inf
+                maximum = np.max(sampling_weights)
+                if np.isfinite(maximum):
+                    sampling_weights -= maximum
                 sampling_weights = np.exp(sampling_weights)
 
             # reset kernel at positions where the target is NaN
