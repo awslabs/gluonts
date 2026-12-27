@@ -87,7 +87,11 @@ class NPTS:
         for t in range(train_length, train_length + prediction_length):
             # Prediction for `t` samples from all the training targets
             # as well as predictions until `t` - 1
-            sampling_weights = kernel(features[:t], features[t])
+            # Keep the original float64 weight buffer for exponentiation
+            # and cumulative sampling, even with float32 features.
+            sampling_weights = np.array(
+                kernel(features[:t], features[t]), dtype=np.float64
+            )
 
             if do_exp:
                 # To avoid numerical issues with exponentiation. `fmax` skips

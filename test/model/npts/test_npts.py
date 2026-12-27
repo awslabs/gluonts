@@ -698,3 +698,25 @@ def test_compute_weights_matches_pairwise_kernel(
             expected = np.ones(t)
             expected[isnan_positions] = 0.0
         np.testing.assert_array_equal(actual, expected)
+
+
+@pytest.mark.parametrize(
+    "kernel",
+    [
+        NPTS.log_distance_kernel(1.0),
+        NPTS.log_weighted_distance_kernel([1.0]),
+    ],
+)
+def test_float32_features_keep_small_sampling_weights(kernel) -> None:
+    weights = next(
+        NPTS.compute_weights(
+            np.array([[0, 120, 140]], dtype=np.float32),
+            np.array([[0]], dtype=np.float32),
+            np.array([0]),
+            kernel,
+        )
+    )
+    assert weights.dtype == np.float64
+    assert weights[0] == 0.0
+    assert weights[1] > 0.0
+    np.testing.assert_allclose(weights[2] / weights[1], np.exp(-20.0))
