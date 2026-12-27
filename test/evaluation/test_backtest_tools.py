@@ -16,6 +16,7 @@ import pandas as pd
 import pytest
 
 from gluonts.evaluation.backtest import make_evaluation_predictions
+from gluonts.model.trivial.constant import ConstantPredictor
 from gluonts.model.trivial.identity import IdentityPredictor
 
 
@@ -52,3 +53,20 @@ def test_make_evaluation_predictions_zero(freq):
         assert np.allclose(
             ts.iloc[:, 0].values, np.arange(start=k, stop=k + ts_length)
         )
+
+
+@pytest.mark.parametrize("freq", ["D", "2h"])
+def test_constant_predictor_forecasts_held_out_window(freq):
+    predictor = ConstantPredictor(samples=np.array([[1.0, 2.0]]))
+    dataset = [
+        {
+            "start": pd.Period("2025-01-01", freq=freq),
+            "target": np.array([1.0, 2.0, 1.0, 2.0, 11.0, 12.0]),
+        }
+    ]
+
+    forecasts, targets = make_evaluation_predictions(dataset, predictor)
+    forecast, target = next(forecasts), next(targets)
+
+    assert forecast.index.equals(target.index[-predictor.prediction_length :])
+    np.testing.assert_array_equal(forecast.samples, predictor.samples)
