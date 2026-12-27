@@ -40,7 +40,7 @@ class ConstantPredictor(RepresentablePredictor):
     def predict_item(self, item: DataEntry) -> SampleForecast:
         return SampleForecast(
             samples=self.samples,
-            start_date=item["start"],
+            start_date=forecast_start(item),
             item_id=item.get(FieldName.ITEM_ID),
         )
 
