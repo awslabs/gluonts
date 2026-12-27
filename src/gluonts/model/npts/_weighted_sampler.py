@@ -31,10 +31,10 @@ class WeightedSampler:
         :param num_samples:
         :return:
         """
-        assert all(weights >= 0.0), "Sampling weights must be non-negative"
+        assert np.all(weights >= 0.0), "Sampling weights must be non-negative"
         # In the special case where all the weights are zeros, we want to
         # sample all indices uniformly
-        weights = np.ones_like(weights) if sum(weights) == 0.0 else weights
+        weights = np.ones_like(weights) if np.sum(weights) == 0.0 else weights
 
         cumsum_weights = np.cumsum(weights)
 
