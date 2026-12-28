@@ -20,8 +20,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar, Union
 
 import numpy as np
+from pandas import Timedelta
 from pandas.tseries.frequencies import to_offset
-from pandas.tseries.offsets import BaseOffset
+from pandas.tseries.offsets import BaseOffset, Day
 
 T = TypeVar("T")
 
@@ -134,6 +135,15 @@ def freq_to_offset(freq: Union[str, BaseOffset]) -> BaseOffset:
             raise
         n, alias, suffix = match.groups()
         return _to_offset(f"{n}{_LEGACY_ALIASES[alias]}{suffix or ''}")
+
+
+def fixed_offset_to_timedelta(offset: BaseOffset) -> Timedelta:
+    """Convert a fixed-duration offset, including Day on pandas 3."""
+    # Day is no longer a Tick in pandas 3, but these callers use fixed
+    # elapsed durations rather than calendar-day arithmetic.
+    if isinstance(offset, Day):
+        return Timedelta(days=offset.n)
+    return Timedelta(offset)
 
 
 def pad_axis(

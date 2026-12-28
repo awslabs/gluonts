@@ -16,10 +16,16 @@ import tarfile
 from pathlib import Path
 from typing import Optional
 
+import pandas as pd
 import pytest
 from pandas.tseries import offsets
 
-from gluonts.util import copy_with, freq_to_offset, will_extractall_into
+from gluonts.util import (
+    copy_with,
+    fixed_offset_to_timedelta,
+    freq_to_offset,
+    will_extractall_into,
+)
 
 
 def test_copy_with():
@@ -128,3 +134,22 @@ def test_freq_to_offset(freq, expected):
 def test_freq_to_offset_invalid():
     with pytest.raises(ValueError):
         freq_to_offset("not-a-freq")
+
+
+@pytest.mark.parametrize(
+    "freq, duration",
+    [
+        ("D", pd.Timedelta(days=1)),
+        ("2D", pd.Timedelta(days=2)),
+        ("2h", pd.Timedelta(hours=2)),
+        ("15min", pd.Timedelta(minutes=15)),
+    ],
+)
+def test_fixed_offset_to_timedelta(freq, duration):
+    assert fixed_offset_to_timedelta(freq_to_offset(freq)) == duration
+
+
+@pytest.mark.parametrize("freq", ["W", "MS", "B"])
+def test_fixed_offset_rejects_calendar_offsets(freq):
+    with pytest.raises((ValueError, TypeError)):
+        fixed_offset_to_timedelta(freq_to_offset(freq))
