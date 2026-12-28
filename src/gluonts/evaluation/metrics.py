@@ -112,7 +112,7 @@ def mape(target: np.ndarray, forecast: np.ndarray) -> float:
     r"""
     .. math::
 
-        mape = mean(|Y - \hat{Y}| / |Y|))
+        mape = mean(|Y - \hat{Y}| / |Y|)
 
     See [HA21]_ for more details.
     """
