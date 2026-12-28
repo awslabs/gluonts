@@ -78,7 +78,7 @@ def quantile_loss(target: np.ndarray, forecast: np.ndarray, q: float) -> float:
     Quantile loss.
 
     .. math::
-        quantile\_loss = 2 * sum(|(Y - \hat{Y}) * (Y <= \hat{Y}) - q|)
+        quantile\_loss = 2 * sum(|(Y - \hat{Y}) * ((Y <= \hat{Y}) - q)|)
     """
     return 2 * np.sum(np.abs((forecast - target) * ((target <= forecast) - q)))
 
