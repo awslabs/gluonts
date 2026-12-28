@@ -28,9 +28,11 @@ def seasonal_error(
     if seasonality > time_length:
         seasonality = 1
 
-    y_t = np.take(time_series, range(seasonality, time_length), axis=time_axis)
-    y_tm = np.take(
-        time_series, range(time_length - seasonality), axis=time_axis
-    )
+    current = [slice(None)] * time_series.ndim
+    previous = [slice(None)] * time_series.ndim
+    current[time_axis] = slice(seasonality, None)
+    previous[time_axis] = slice(None, time_length - seasonality)
 
-    return np.abs(y_t - y_tm).mean(axis=time_axis, keepdims=True)
+    return np.abs(
+        time_series[tuple(current)] - time_series[tuple(previous)]
+    ).mean(axis=time_axis, keepdims=True)
