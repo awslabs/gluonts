@@ -21,7 +21,7 @@ from gluonts.core.component import validated
 from gluonts.dataset.common import DataEntry
 from gluonts.dataset.field_names import FieldName
 from gluonts.time_feature import TimeFeature
-from gluonts.util import freq_to_offset
+from gluonts.util import fixed_offset_to_timedelta, freq_to_offset
 
 from ._base import MapTransformation, SimpleTransformation
 
@@ -431,7 +431,7 @@ def _as_timedelta(offset: BaseOffset) -> pd.Timedelta:
     # `pd.Timedelta` can't convert anchored weekly offsets, e.g. `W-SUN`.
     if isinstance(offset, pd.offsets.Week):
         return pd.Timedelta(weeks=offset.n)
-    return pd.Timedelta(offset)
+    return fixed_offset_to_timedelta(offset)
 
 
 class AddAggregateLags(MapTransformation):
