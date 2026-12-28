@@ -639,7 +639,9 @@ class MultivariateEvaluator(Evaluator):
         target_agg_funcs
             pass key-value pairs that define aggregation functions over the
             dimension axis. Useful to compute metrics over aggregated target
-            and forecast (typically sum or mean).
+            and forecast (typically sum or mean). Functions are called with a
+            NumPy array and an `axis` argument, so `np.sum` propagates missing
+            values while `np.nansum` ignores them.
         num_workers
             The number of multiprocessing workers that will be used to process
             metric for each dimension of the multivariate forecast.
@@ -671,9 +673,14 @@ class MultivariateEvaluator(Evaluator):
     @staticmethod
     def extract_aggregate_target(
         it_iterator: Iterator[pd.DataFrame], agg_fun: Callable
-    ) -> Iterator[pd.DataFrame]:
+    ) -> Iterator[pd.Series]:
         for i in it_iterator:
-            yield i.agg(agg_fun, axis=1)
+            # Call `agg_fun` on a NumPy array, as `Forecast.copy_aggregate`
+            # does. `DataFrame.agg` would skip NaNs even for e.g. `np.sum`.
+            values = i.to_numpy()
+            if values.dtype == object:  # nullable pandas dtypes
+                values = i.to_numpy(dtype=np.float64, na_value=np.nan)
+            yield pd.Series(agg_fun(values, axis=1), index=i.index)
 
     @staticmethod
     def extract_aggregate_forecast(
