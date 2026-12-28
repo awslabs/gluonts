@@ -120,6 +120,8 @@ def test_agg_lags(pred_length):
         ("1D", "1W", 7),
         ("1h", "1W", 168),
         ("1D", "2W", 14),
+        ("h", "2D", 48),
+        ("2D", "2W", 7),
     ],
 )
 def test_agg_lags_ratio(base_freq, agg_freq, ratio):
