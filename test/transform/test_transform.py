@@ -815,17 +815,19 @@ def test_ctsplitter_no_train_last_point(point_process_dataset):
     )
 
 
-def test_ctsplitter_daily_freq():
+@pytest.mark.parametrize("days", [1, 2])
+def test_ctsplitter_daily_freq(days):
     # `Day` is not a `Tick` in pandas >= 3
     dataset = ListDataset(
         [
             {
                 "target": np.array([[0.5, 0.5, 1.0], [0, 1, 0]]),
                 "start": pd.Timestamp("2011-01-01"),
-                "end": pd.Timestamp("2011-01-04"),
+                "end": pd.Timestamp("2011-01-01")
+                + pd.Timedelta(days=3 * days),
             }
         ],
-        freq="D",
+        freq=f"{days}D",
         one_dim_target=False,
         use_timestamp=True,
     )
@@ -836,12 +838,14 @@ def test_ctsplitter_daily_freq():
             allow_empty_interval=False,
             min_past=2,
         ),
-        freq=to_offset("D"),
+        freq=to_offset(f"{days}D"),
     )
 
     d_out = next(iter(splitter(dataset, is_train=False)))
 
-    assert d_out["forecast_start"] == pd.Timestamp("2011-01-04")
+    assert d_out["forecast_start"] == (
+        pd.Timestamp("2011-01-01") + pd.Timedelta(days=3 * days)
+    )
     assert d_out["past_valid_length"] == 2
 
 
