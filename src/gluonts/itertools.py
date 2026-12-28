@@ -253,6 +253,11 @@ class Fuse:
             stop_index = self._location_for(stop)
             return self._get_range(start_index, stop_index)
 
+        if idx < 0:
+            idx += len(self)
+            if idx < 0:
+                raise IndexError("Fuse index out of range")
+
         subindex = self._location_for(idx)
         return self.collections[subindex.item][subindex.local]
 
