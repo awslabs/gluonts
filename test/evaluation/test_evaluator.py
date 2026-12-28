@@ -1084,6 +1084,66 @@ def test_metrics_multivariate_custom_eval_fn(
             )
 
 
+@pytest.mark.parametrize(
+    "agg_fun, mse, abs_error, abs_target_sum, num_masked",
+    [
+        (np.sum, 0.0, 0.0, 15.0, 1),
+        (np.mean, 0.0, 0.0, 7.5, 1),
+        (np.nansum, 50.0, 10.0, 20.0, 0),
+        (np.nanmean, 3.125, 2.5, 12.5, 0),
+    ],
+)
+def test_multivariate_aggregate_missing_values(
+    agg_fun, mse, abs_error, abs_target_sum, num_masked
+):
+    index = pd.period_range("2023-01-01", periods=7, freq="D")
+    target = pd.DataFrame(
+        [
+            [1.0, 2.0],
+            [3.0, 2.0],
+            [4.0, 3.0],
+            [5.0, 5.0],
+            [6.0, 5.0],
+            [np.nan, 5.0],
+            [10.0, 5.0],
+        ],
+        index=index,
+    )
+    forecast = SampleForecast(
+        samples=np.tile([10.0, 5.0], (10, 2, 1)),
+        start_date=index[-2],
+    )
+    evaluator = MultivariateEvaluator(
+        target_agg_funcs={"agg": agg_fun}, num_workers=0, seasonality=1
+    )
+
+    agg_metrics, _ = evaluator([target], [forecast])
+
+    expected = {
+        "m_agg_MSE": mse,
+        "m_agg_abs_error": abs_error,
+        "m_agg_abs_target_sum": abs_target_sum,
+        "m_agg_num_masked_target_values": num_masked,
+        # per-dimension metrics do not depend on the aggregation function
+        "0_MSE": 0.0,
+        "0_abs_target_sum": 10.0,
+        "0_num_masked_target_values": 1,
+        "1_MSE": 0.0,
+        "1_abs_target_sum": 10.0,
+        "1_num_masked_target_values": 0,
+    }
+    for metric, value in expected.items():
+        assert np.isclose(agg_metrics[metric], value), metric
+
+
+def test_aggregate_nullable_target():
+    target = pd.DataFrame([[1, 2], [3, pd.NA]], dtype="Int64")
+    result = next(
+        MultivariateEvaluator.extract_aggregate_target(iter([target]), np.sum)
+    )
+    pd.testing.assert_series_equal(result, pd.Series([3.0, np.nan]))
+
+
 def test_aggregate_valid():
     num_series = 3
     series = [
