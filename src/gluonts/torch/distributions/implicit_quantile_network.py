@@ -11,7 +11,6 @@
 # express or implied. See the License for the specific language governing
 # permissions and limitations under the License.
 
-from functools import partial
 from typing import Dict, Optional, Tuple, Callable
 
 import torch
@@ -184,7 +183,7 @@ class ImplicitQuantileNetworkOutput(DistributionOutput):
         if output_domain in ["positive", "unit"]:
             output_domain_map_func = {
                 "positive": F.softplus,
-                "unit": partial(F.softmax, dim=-1),
+                "unit": torch.sigmoid,
             }
             self.output_domain_map = output_domain_map_func[output_domain]
         else:
