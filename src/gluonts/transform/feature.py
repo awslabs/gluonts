@@ -201,7 +201,12 @@ class RollingMeanValueImputation(MissingValueImputation):
             )
         )
 
-        cumsum = np.cumsum(adjusted_values_to_causality)
+        # A large prefix can overflow or hide the window's contribution
+        # when the two cumulative sums are subtracted in low precision.
+        cumsum = np.cumsum(
+            adjusted_values_to_causality,
+            dtype=np.result_type(values.dtype, np.float64),
+        )
 
         ar_res = (
             cumsum[self.window_size :] - cumsum[: -self.window_size]

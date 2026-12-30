@@ -1039,6 +1039,17 @@ def test_AddObservedIndicator():
             )
 
 
+@pytest.mark.parametrize(
+    "dtype, prefix", [(np.float16, 20_000), (np.float32, 100_000_000)]
+)
+def test_rolling_mean_ignores_values_outside_window(dtype, prefix):
+    values = np.array([prefix, 2, 4, np.nan], dtype=dtype)
+    result = RollingMeanValueImputation(window_size=2)(values)
+
+    assert result.dtype == dtype
+    np.testing.assert_array_equal(result, [prefix, 2, 4, 3])
+
+
 def make_dataset(N, train_length):
     # generates 2 ** N - 1 timeseries with constant increasing values
     n = 2**N - 1
