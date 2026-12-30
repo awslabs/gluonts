@@ -66,7 +66,7 @@ class Method(Op):
         return self.obj(item)(*self.args)
 
     def fields(self):
-        return self.op.fields()
+        return self.obj.fields()
 
 
 @dataclass
@@ -85,7 +85,7 @@ class GetAttr(Op):
         )
 
     def fields(self):
-        return self.op.fields()
+        return self.obj.fields()
 
 
 @dataclass
@@ -97,7 +97,7 @@ class GetItem(Op):
         return self.obj(item).__getitem__(self.dims)
 
     def fields(self):
-        return self.op.fields()
+        return self.obj.fields()
 
 
 @dataclass
