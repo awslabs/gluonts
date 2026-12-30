@@ -25,6 +25,11 @@ class Aggregation:
         if isinstance(self.axis, int):
             self.axis = (self.axis,)
 
+    def _reduces_batch_axis(self, ndim: int) -> bool:
+        axis = self.axis
+        assert axis is None or isinstance(axis, tuple)
+        return axis is None or 0 in axis or -ndim in axis
+
     def step(self, values: np.ndarray) -> None:
         raise NotImplementedError
 
@@ -38,7 +43,7 @@ class Sum(Aggregation):
     Map-reduce way of calculating the sum of a stream of values.
 
     `partial_result` represents one of two things, depending on the axis:
-    Case 1 - axis 0 is aggregated (axis is None or 0):
+    Case 1 - the batch axis is reduced (axis is None or includes 0 or -ndim):
         In each `step`, sum is being calculated and added to `partial_result`.
 
     Case 2 - axis 0 is not being aggregated:
@@ -53,7 +58,7 @@ class Sum(Aggregation):
 
         summed_values = np.nansum(values, axis=self.axis)
 
-        if self.axis is None or 0 in self.axis:
+        if self._reduces_batch_axis(values.ndim):
             if self.partial_result is None:
                 self.partial_result = np.zeros(summed_values.shape)
             self.partial_result += summed_values
@@ -64,10 +69,7 @@ class Sum(Aggregation):
             self.partial_result.append(summed_values)
 
     def get(self) -> np.ndarray:
-        assert self.axis is None or isinstance(self.axis, tuple)
-
-        if self.axis is None or 0 in self.axis:
-            assert isinstance(self.partial_result, np.ndarray)
+        if isinstance(self.partial_result, np.ndarray):
             return np.copy(self.partial_result)
 
         assert isinstance(self.partial_result, list)
@@ -80,7 +82,7 @@ class Mean(Aggregation):
     Map-reduce way of calculating the mean of a stream of values.
 
     `partial_result` represents one of two things, depending on the axis:
-    Case 1 - axis 0 is aggregated (axis is None or 0):
+    Case 1 - the batch axis is reduced (axis is None or includes 0 or -ndim):
         First sum values according to axis and keep track of number of entries
         summed over (`n`) to divide by in the end.
 
@@ -96,7 +98,7 @@ class Mean(Aggregation):
     def step(self, values: np.ndarray) -> None:
         assert self.axis is None or isinstance(self.axis, tuple)
 
-        if self.axis is None or 0 in self.axis:
+        if self._reduces_batch_axis(values.ndim):
             summed_values = np.ma.sum(values, axis=self.axis)
             if self.partial_result is None:
                 self.partial_result = np.zeros(summed_values.shape)
@@ -117,10 +119,7 @@ class Mean(Aggregation):
             self.partial_result.append(mean_values)
 
     def get(self) -> np.ndarray:
-        assert self.axis is None or isinstance(self.axis, tuple)
-
-        if self.axis is None or 0 in self.axis:
-            assert isinstance(self.partial_result, np.ndarray)
+        if isinstance(self.partial_result, np.ndarray):
             return self.partial_result / self.n
 
         assert isinstance(self.partial_result, list)
