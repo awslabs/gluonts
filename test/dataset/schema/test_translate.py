@@ -12,6 +12,7 @@
 # permissions and limitations under the License.
 
 import numpy as np
+import pytest
 
 
 from gluonts.dataset.common import ListDataset
@@ -25,6 +26,18 @@ def test_translate():
     b = t(input_data)["b"]
 
     assert np.array_equal(b, np.arange(0, 100, 5))
+
+
+@pytest.mark.parametrize("expr", ["a[0]", "a.T", "a.copy()"])
+def test_translate_drop(expr):
+    a = np.arange(6).reshape(2, 3)
+
+    result = Translator.parse(b=expr, drop=True)({"a": a, "c": 1})
+
+    assert set(result) == {"b", "c"}
+    assert np.array_equal(
+        result["b"], {"a[0]": a[0], "a.T": a.T, "a.copy()": a}[expr]
+    )
 
 
 def test_dataset_translate():
