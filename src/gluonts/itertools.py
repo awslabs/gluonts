@@ -225,7 +225,7 @@ class Fuse:
         >>> fuse._location_for(3)
         _SubIndex(item=1, local=1)
         """
-        if idx == 0 or not self:
+        if not self:
             return _SubIndex(0, 0)
 
         # When the index is out of bounds, we fall back to the last element

@@ -30,6 +30,7 @@ from gluonts.itertools import (
     Chain,
     PickleCached,
     Cyclic,
+    Fuse,
     IterableSlice,
     SizedIterableSlice,
     PseudoShuffled,
@@ -345,3 +346,12 @@ def test_chained(iterables: List[Iterable]):
 
     assert list(chained) == expected
     assert list(chained) == expected
+
+
+def test_fuse_with_empty_collections():
+    fused = Fuse([[], [0, 1], [], [2]])
+
+    assert [fused[idx] for idx in range(len(fused))] == [0, 1, 2]
+    assert list(fused[0:2]) == [0, 1]
+    assert list(fused[1:]) == [1, 2]
+    assert list(Fuse([[], []])[0:1]) == []
