@@ -158,3 +158,13 @@ def test_high_dim(shape: tuple, axis):
     actual_mean = mean.get()
     expected_mean = all_values.mean(axis=axis)
     np.testing.assert_almost_equal(actual_mean, expected_mean)
+
+
+@pytest.mark.parametrize("axis", [-2, (-2, -1), -1])
+def test_negative_axes(axis):
+    values = np.arange(12).reshape(4, 3)
+    for aggregation, reduce in [(Sum, np.sum), (Mean, np.mean)]:
+        metric = aggregation(axis=axis)
+        metric.step(values[:3])
+        metric.step(values[3:])
+        np.testing.assert_allclose(metric.get(), reduce(values, axis=axis))
