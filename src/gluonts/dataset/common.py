@@ -20,8 +20,9 @@ from typing import Callable, List, NamedTuple, Optional, Union, cast
 
 import numpy as np
 import pandas as pd
-from pandas.tseries.frequencies import to_offset
+from pandas.tseries.offsets import BaseOffset
 
+from gluonts.util import freq_to_offset
 from gluonts import json
 from gluonts.itertools import Cached, Map
 from gluonts.dataset.field_names import FieldName
@@ -252,7 +253,7 @@ def ListDataset(
 
     return list(
         Map(
-            ProcessDataEntry(to_offset(freq), one_dim_target, use_timestamp),
+            ProcessDataEntry(freq, one_dim_target, use_timestamp),
             data_iter,
         )
     )
@@ -279,7 +280,7 @@ class ProcessStartField(pydantic.BaseModel):
     class Config:
         arbitrary_types_allowed = True
 
-    freq: Union[str, pd.DateOffset]
+    freq: Union[str, BaseOffset]
     use_timestamp: bool = False
     name: str = FieldName.START
 
@@ -372,7 +373,9 @@ class ProcessDataEntry:
         self.trans = cast(
             List[Callable[[DataEntry], DataEntry]],
             [
-                ProcessStartField(freq=freq, use_timestamp=use_timestamp),
+                ProcessStartField(
+                    freq=freq_to_offset(freq), use_timestamp=use_timestamp
+                ),
                 # The next line abuses is_static=True in case of 1D targets.
                 ProcessTimeSeriesField(
                     FieldName.TARGET,

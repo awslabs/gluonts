@@ -73,8 +73,8 @@ valid_lags_rolling = {
 def test_agg_lags(pred_length):
     # create dummy dataset
     target = np.array([1, 1, 1, 2, 2, 3, 3, 4, 5, 6])
-    start = pd.Period("01-01-2019 01:00:00", freq="1H")
-    freq = "1H"
+    start = pd.Period("01-01-2019 01:00:00", freq="1h")
+    freq = "1h"
     ds = ListDataset(
         [{FieldName.TARGET: target, FieldName.START: start}], freq=freq
     )
@@ -87,7 +87,7 @@ def test_agg_lags(pred_length):
         output_field="lags_2H",
         pred_length=pred_length,
         base_freq=freq,
-        agg_freq="2H",
+        agg_freq="2h",
         agg_lags=lags_2H,
     )
 
@@ -110,3 +110,25 @@ def test_agg_lags(pred_length):
         test_entry["lags_2H"],
         expected_lags_rolling[f"prediction_length_{pred_length}"]["test"],
     )
+
+
+@pytest.mark.parametrize(
+    "base_freq, agg_freq, ratio",
+    [
+        ("h", "D", 24),
+        ("1h", "2h", 2),
+        ("1D", "1W", 7),
+        ("1h", "1W", 168),
+        ("1D", "2W", 14),
+    ],
+)
+def test_agg_lags_ratio(base_freq, agg_freq, ratio):
+    transform = AddAggregateLags(
+        target_field=FieldName.TARGET,
+        output_field="lags",
+        pred_length=1,
+        base_freq=base_freq,
+        agg_freq=agg_freq,
+        agg_lags=[1],
+    )
+    assert transform.ratio == ratio

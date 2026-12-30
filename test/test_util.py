@@ -17,8 +17,9 @@ from pathlib import Path
 from typing import Optional
 
 import pytest
+from pandas.tseries import offsets
 
-from gluonts.util import copy_with, will_extractall_into
+from gluonts.util import copy_with, freq_to_offset, will_extractall_into
 
 
 def test_copy_with():
@@ -81,3 +82,49 @@ def test_will_extractall_into_rejects_links(link_type, linkname):
         with tarfile.open(archive_path, "r:gz") as tar:
             with pytest.raises(PermissionError):
                 will_extractall_into(tar, dest)
+
+
+@pytest.mark.parametrize(
+    "freq, expected",
+    [
+        # period and offset aliases
+        ("M", offsets.MonthEnd()),
+        ("ME", offsets.MonthEnd()),
+        ("3M", offsets.MonthEnd(3)),
+        ("Q", offsets.QuarterEnd(startingMonth=12)),
+        ("QE", offsets.QuarterEnd(startingMonth=12)),
+        ("Y", offsets.YearEnd()),
+        ("YE", offsets.YearEnd()),
+        ("MS", offsets.MonthBegin()),
+        ("W", offsets.Week(weekday=6)),
+        ("h", offsets.Hour()),
+        ("30min", offsets.Minute(30)),
+        # legacy aliases removed in pandas 3
+        ("H", offsets.Hour()),
+        ("1H", offsets.Hour()),
+        ("30T", offsets.Minute(30)),
+        ("S", offsets.Second()),
+        ("A", offsets.YearEnd()),
+        ("A-DEC", offsets.YearEnd()),
+        ("AS", offsets.YearBegin()),
+        ("1.5H", offsets.Minute(90)),
+        ("BH", offsets.BusinessHour()),
+        ("BM", offsets.BusinessMonthEnd()),
+        ("2BM", offsets.BusinessMonthEnd(2)),
+        ("SM", offsets.SemiMonthEnd()),
+        ("BQ", offsets.BQuarterEnd(startingMonth=12)),
+        ("BA", offsets.BYearEnd()),
+        ("BA-JUN", offsets.BYearEnd(month=6)),
+        ("BY", offsets.BYearEnd()),
+        ("BAS", offsets.BYearBegin()),
+        # offsets are passed through
+        (offsets.Hour(2), offsets.Hour(2)),
+    ],
+)
+def test_freq_to_offset(freq, expected):
+    assert freq_to_offset(freq) == expected
+
+
+def test_freq_to_offset_invalid():
+    with pytest.raises(ValueError):
+        freq_to_offset("not-a-freq")

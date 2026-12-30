@@ -11,7 +11,6 @@
 # express or implied. See the License for the specific language governing
 # permissions and limitations under the License.
 
-import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -23,7 +22,6 @@ from gluonts.dataset.jsonl import JsonLinesWriter
 from gluonts.dataset.repository import get_dataset
 
 
-@pytest.mark.skipif(sys.version_info < (3, 7), reason="Requires PyArrow v8.")
 @pytest.mark.parametrize(
     "writer", [ArrowWriter(), ParquetWriter(), JsonLinesWriter()]
 )

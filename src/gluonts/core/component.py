@@ -97,12 +97,6 @@ def equals(this: Any, that: Any) -> bool:
     equals_default_impl
         Default semantics of a structural equality check between two objects
         of arbitrary type.
-    equals_representable_block
-        Specialization for Gluon :class:`~mxnet.gluon.HybridBlock` input
-        arguments.
-    equals_parameter_dict
-        Specialization for Gluon :class:`~mxnet.gluon.ParameterDict` input
-        arguments.
     """
     return equals_default_impl(this, that)
 

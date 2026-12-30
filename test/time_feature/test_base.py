@@ -16,16 +16,14 @@ from pandas.tseries.frequencies import to_offset
 
 from gluonts.time_feature import norm_freq_str
 
-from .common import M, Q, S, Y
-
 
 @pytest.mark.parametrize(
     " aliases, normalized_freq_str",
     [
-        (["Y", "YS", "A", "AS"], Y),
-        (["Q", "QS"], Q),
-        (["M", "MS"], M),
-        (["S"], S),
+        (["YE", "YS"], "YE"),
+        (["QE", "QS"], "QE"),
+        (["ME", "MS"], "ME"),
+        (["s"], "s"),
     ],
 )
 def test_norm_freq_str(aliases, normalized_freq_str):

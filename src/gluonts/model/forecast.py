@@ -353,9 +353,8 @@ class Forecast:
             # we use lower alpha values for them.
             low = (1 - interval) / 2
             ax.fill_between(
-                # TODO: `index` currently uses `pandas.Period`, but we need
-                # to pass a timestamp value to matplotlib. In the future this
-                # will use ``zebras.Periods`` and thus needs to be adapted.
+                # `index` uses `pandas.Period`, but matplotlib needs
+                # timestamp values.
                 self.index.to_timestamp(),
                 self.quantile(low),
                 self.quantile(1 - low),
@@ -442,7 +441,7 @@ class SampleForecast(Forecast):
         )
         self.samples = samples
         self._sorted_samples_value = None
-        self._mean = None
+        self._mean: Optional[np.ndarray] = None
         self._dim: Optional[int] = None
         self.item_id = item_id
         self.info = info

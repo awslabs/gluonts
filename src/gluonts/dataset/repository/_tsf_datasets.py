@@ -17,12 +17,13 @@ from typing import Dict, List, NamedTuple, Optional
 from urllib import request
 from zipfile import ZipFile
 
-from pandas.tseries.frequencies import to_offset
 
 from gluonts.dataset import DatasetWriter
 from gluonts.dataset.common import MetaData, TrainDatasets
 from gluonts.dataset.field_names import FieldName
 from gluonts.gluonts_tqdm import tqdm
+from gluonts.time_feature import norm_freq_str
+from gluonts.util import freq_to_offset
 
 from ._tsf_reader import TSFReader, frequency_converter
 from ._util import metadata, request_retrieve_hook
@@ -277,20 +278,16 @@ def generate_forecasting_dataset(
 
 def default_prediction_length_from_frequency(freq: str) -> int:
     prediction_length_map = {
-        "T": 60,
         "min": 60,
-        "H": 48,
         "h": 48,
         "D": 30,
-        "W-SUN": 8,
-        "M": 12,
+        "W": 8,
         "ME": 12,
-        "Y": 4,
         "YE": 4,
     }
     try:
-        freq = to_offset(freq).name
-        return prediction_length_map[freq]
+        key = norm_freq_str(freq_to_offset(freq).rule_code)
+        return prediction_length_map[key]
     except KeyError as err:
         raise ValueError(
             f"Cannot obtain default prediction length from frequency `{freq}`."

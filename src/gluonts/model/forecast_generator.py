@@ -28,7 +28,7 @@ logger = logging.getLogger(__name__)
 
 OutputTransform = Callable[[DataEntry, np.ndarray], np.ndarray]
 
-LOG_CACHE = set()
+LOG_CACHE: set[str] = set()
 OUTPUT_TRANSFORM_NOT_SUPPORTED_MSG = (
     "The `output_transform` argument is not supported and will be ignored."
 )
@@ -83,14 +83,6 @@ def make_distribution_forecast(distr, *args, **kwargs) -> Forecast:
 
 
 def make_predictions(prediction_net, inputs: dict):
-    try:
-        # Feed inputs as positional arguments for MXNet block predictors
-        import mxnet as mx
-
-        if isinstance(prediction_net, mx.gluon.Block):
-            return prediction_net(*inputs.values())
-    except ImportError:
-        pass
     return prediction_net(**inputs)
 
 

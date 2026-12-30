@@ -11,7 +11,6 @@
 # express or implied. See the License for the specific language governing
 # permissions and limitations under the License.
 
-import sys
 import tempfile
 from pathlib import Path
 
@@ -55,13 +54,12 @@ def make_data(n: int):
     return data
 
 
-@pytest.mark.skipif(sys.version_info < (3, 7), reason="Requires PyArrow v8.")
 @pytest.mark.parametrize(
     "writer",
     [
-        ArrowWriter(stream=True, metadata={"freq": "H"}, compression="lz4"),
-        ArrowWriter(stream=False, metadata={"freq": "H"}),
-        ParquetWriter(metadata={"freq": "H"}),
+        ArrowWriter(stream=True, metadata={"freq": "h"}, compression="lz4"),
+        ArrowWriter(stream=False, metadata={"freq": "h"}),
+        ParquetWriter(metadata={"freq": "h"}),
     ],
 )
 @pytest.mark.parametrize("flatten_arrays", [True, False])
@@ -78,7 +76,7 @@ def test_arrow(writer, flatten_arrays):
         dataset = File.infer(path)
 
         assert len(data) == len(dataset)
-        assert dataset.metadata()["freq"] == "H"
+        assert dataset.metadata()["freq"] == "h"
 
         assert_equal(data, dataset)
 

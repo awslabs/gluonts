@@ -14,7 +14,10 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import itertools
+
+import pandas as pd
 import pytest
+from packaging.version import Version
 
 from statsforecast.models import AutoARIMA, AutoETS
 from hierarchicalforecast.methods import (
@@ -138,6 +141,12 @@ def test_predictor_serialization(
     assert predictor_copy == predictor
 
 
+# hierarchicalforecast~=0.3 calls `DataFrame.drop(columns=..., axis=1)`, which
+# pandas 3 rejects. Remove once we move to hierarchicalforecast>=1.
+@pytest.mark.skipif(
+    Version(pd.__version__).major >= 3,
+    reason="hierarchicalforecast~=0.3 is not compatible with pandas 3",
+)
 @pytest.mark.parametrize(
     "base_model, reconciler, model_params, reconciler_params",
     test_input,

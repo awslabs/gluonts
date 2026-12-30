@@ -29,11 +29,6 @@ from gluonts.model import Predictor
 from gluonts.dataset.common import ListDataset
 
 try:
-    import mxnet as mx
-except (ImportError, OSError):
-    mx = None
-
-try:
     import statsmodels
 except ImportError:
     statsmodels = None
@@ -131,7 +126,7 @@ def sine7():
 @pytest.fixture(scope="function", autouse=True)
 def function_scope_seed(request):
     """A function scope fixture that manages rng seeds.
-    This fixture automatically initializes the python, numpy and mxnet random
+    This fixture automatically initializes the python and numpy random
     number generators randomly on every test run.
     def test_ok_with_random_data():
         ...
@@ -142,7 +137,7 @@ def function_scope_seed(request):
         '''This testcase actually works.'''
         assert 17 == random.randint(0, 100)
     When a test fails, the fixture outputs the seed used. The user can then set
-    the environment variable MXNET_TEST_SEED to the value reported, then rerun
+    the environment variable GLUONTS_TEST_SEED to the value reported, then rerun
     the test with:
         pytest --verbose -s <test_module_name.py> -k <failing_test>
     To run a test repeatedly, install pytest-repeat and add the --count argument:
@@ -151,7 +146,7 @@ def function_scope_seed(request):
     """
 
     seed = request.node.get_closest_marker("seed")
-    env_seed_str = os.getenv("MXNET_TEST_SEED")
+    env_seed_str = os.getenv("GLUONTS_TEST_SEED")
 
     if seed is not None:
         seed = seed.args[0]
@@ -165,12 +160,9 @@ def function_scope_seed(request):
     np.random.seed(seed)
     random.seed(seed)
 
-    if mx is not None:
-        mx.random.seed(seed)
-
     seed_message = (
-        "np/mx/python random seeds are set to "
-        f"{seed}, use MXNET_TEST_SEED={seed} to reproduce."
+        "np/python random seeds are set to "
+        f"{seed}, use GLUONTS_TEST_SEED={seed} to reproduce."
     )
 
     # Always log seed on DEBUG log level. This makes sure we can find out the
@@ -187,10 +179,6 @@ def function_scope_seed(request):
 def doctest(doctest_namespace):
     doctest_namespace["np"] = np
     doctest_namespace["gluonts"] = gluonts
-
-    if mx is not None:
-        doctest_namespace["mx"] = mx
-        doctest_namespace["gluon"] = mx.gluon
 
     import doctest
 

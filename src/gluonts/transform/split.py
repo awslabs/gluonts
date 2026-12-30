@@ -14,12 +14,13 @@
 from typing import Iterator, List, Optional, Tuple
 
 import numpy as np
+import pandas as pd
 from pandas.tseries.offsets import BaseOffset
 
 from gluonts.core.component import validated
 from gluonts.dataset.common import DataEntry
 from gluonts.dataset.field_names import FieldName
-from gluonts.zebras._util import pad_axis
+from gluonts.util import pad_axis
 
 from ._base import FlatMapTransformation
 from .sampler import ContinuousTimePointSampler, InstanceSampler
@@ -403,9 +404,11 @@ class ContinuousTimeInstanceSplitter(FlatMapTransformation):
     def flatmap_transform(
         self, data: DataEntry, is_train: bool
     ) -> Iterator[DataEntry]:
+        # `Day` is not a `Tick` in pandas >= 3, so `Timedelta / Day` fails.
+        freq_delta = pd.Timedelta(self.freq)
         total_interval_length = (
             data[self.end_field] - data[self.start_field]
-        ) / self.freq
+        ) / freq_delta
 
         sampling_times = self.instance_sampler(total_interval_length)
 
@@ -445,12 +448,8 @@ class ContinuousTimeInstanceSplitter(FlatMapTransformation):
 
             r["past_valid_length"] = np.array([len(past_mask)])
 
-            print(data[self.start_field])
-            print(future_start)
-            print(self.freq)
-
             r[self.forecast_start_field] = (
-                data[self.start_field] + self.freq.delta * future_start
+                data[self.start_field] + freq_delta * future_start
             )
 
             if is_train:  # include the future only if is_train

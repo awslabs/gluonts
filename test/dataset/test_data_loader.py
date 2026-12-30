@@ -81,7 +81,7 @@ def default_file_dataset():
                 )
                 fp.write("\n")
 
-        yield FileDataset(temp_dir, "H")
+        yield FileDataset(temp_dir, "h")
 
 
 def default_transformation():

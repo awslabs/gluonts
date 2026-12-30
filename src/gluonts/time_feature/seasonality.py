@@ -13,26 +13,20 @@
 
 import logging
 
-import pandas as pd
-
 from gluonts.time_feature import norm_freq_str
+from gluonts.util import freq_to_offset
 
 logger = logging.getLogger(__name__)
 
 
 DEFAULT_SEASONALITIES = {
-    "S": 3600,  # 1 hour
     "s": 3600,  # 1 hour
-    "T": 1440,  # 1 day
     "min": 1440,  # 1 day
-    "H": 24,  # 1 day
     "h": 24,  # 1 day
     "D": 1,  # 1 day
     "W": 1,  # 1 week
-    "M": 12,
     "ME": 12,
     "B": 5,
-    "Q": 4,
     "QE": 4,
 }
 
@@ -44,9 +38,9 @@ def get_seasonality(freq: str, seasonalities=DEFAULT_SEASONALITIES) -> int:
     >>> get_seasonality("2h")
     12
     """
-    offset = pd.tseries.frequencies.to_offset(freq)
+    offset = freq_to_offset(freq)
 
-    base_seasonality = seasonalities.get(norm_freq_str(offset.name), 1)
+    base_seasonality = seasonalities.get(norm_freq_str(offset.rule_code), 1)
 
     seasonality, remainder = divmod(base_seasonality, offset.n)
     if not remainder:
