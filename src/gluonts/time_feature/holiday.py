@@ -55,9 +55,15 @@ EasterSunday = Holiday(
     "Easter Sunday", month=1, day=1, offset=[Easter(), Day(0)]
 )
 NewYearsDay = Holiday("New Years Day", month=1, day=1)
-SuperBowl = Holiday(
-    "Superbowl", month=2, day=1, offset=DateOffset(weekday=SU(1))
-)
+
+
+def _super_bowl_sunday(date):
+    # The NFL season has one more week since 2021, which moved the game from
+    # the first to the second Sunday of February, starting in 2022.
+    return date + DateOffset(weekday=SU(2 if date.year >= 2022 else 1))
+
+
+SuperBowl = Holiday("Superbowl", month=2, day=1, observance=_super_bowl_sunday)
 MothersDay = Holiday(
     "Mothers Day", month=5, day=1, offset=DateOffset(weekday=SU(2))
 )
