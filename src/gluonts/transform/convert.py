@@ -27,80 +27,105 @@ from ._base import (
 )
 
 
+_ERF_COEFFS = (
+    0.17087277,
+    -0.82215223,
+    1.48851587,
+    -1.13520398,
+    0.27886807,
+    -0.18628806,
+    0.09678418,
+    0.37409196,
+    1.00002368,
+)
+
+_ERFINV_COEFFS_LESSER = (
+    2.81022636e-08,
+    3.43273939e-07,
+    -3.5233877e-06,
+    -4.39150654e-06,
+    0.00021858087,
+    -0.00125372503,
+    -0.00417768164,
+    0.246640727,
+    1.50140941,
+)
+
+_ERFINV_COEFFS_GE = (
+    -0.000200214257,
+    0.000100950558,
+    0.00134934322,
+    -0.00367342844,
+    0.00573950773,
+    -0.0076224613,
+    0.00943887047,
+    1.00167406,
+    2.83297682,
+)
+
+_SQRT_2 = float(np.sqrt(2.0))
+
+
 def erf(x: np.ndarray) -> np.ndarray:
     # Using numerical recipes approximation for erf function
     # accurate to 1E-7
+    x_arr = np.asarray(x)
+    if not np.issubdtype(x_arr.dtype, np.floating):
+        x_arr = x_arr.astype(np.float64)
 
-    ones = np.ones_like(x)
-    zeros = np.zeros_like(x)
+    t = np.abs(x_arr)
+    t *= 0.5
+    t += 1.0
+    np.reciprocal(t, out=t)
 
-    t = ones / (ones + 0.5 * np.abs(x))
+    inner = np.zeros_like(x_arr)
+    for c in _ERF_COEFFS:
+        inner += c
+        inner *= t
 
-    coefficients = [
-        1.00002368,
-        0.37409196,
-        0.09678418,
-        -0.18628806,
-        0.27886807,
-        -1.13520398,
-        1.48851587,
-        -0.82215223,
-        0.17087277,
-    ]
-
-    inner = zeros
-    for c in coefficients[::-1]:
-        inner = t * (c + inner)
-
-    res = ones - t * np.exp(inner - 1.26551223 - np.square(x))
-    return np.where(x >= zeros, res, -1.0 * res)
+    inner -= 1.26551223
+    inner -= np.square(x_arr)
+    np.exp(inner, out=inner)
+    inner *= t
+    np.subtract(1.0, inner, out=inner)
+    return np.copysign(inner, x_arr + 0.0)
 
 
 def erfinv(x: np.ndarray) -> np.ndarray:
-    zeros = np.zeros_like(x)
+    x_arr = np.asarray(x)
+    if not np.issubdtype(x_arr.dtype, np.floating):
+        x_arr = x_arr.astype(np.float64)
 
-    w = -np.log((1.0 - x) * (1.0 + x))
-    mask_lesser = w < (zeros + 5.0)
+    w = (1.0 - x_arr) * (1.0 + x_arr)
+    np.log(w, out=w)
+    np.negative(w, out=w)
+    mask_lesser = w < 5.0
 
-    w = np.where(mask_lesser, w - 2.5, np.sqrt(w) - 3.0)
+    out = np.empty_like(x_arr)
 
-    coefficients_lesser = [
-        2.81022636e-08,
-        3.43273939e-07,
-        -3.5233877e-06,
-        -4.39150654e-06,
-        0.00021858087,
-        -0.00125372503,
-        -0.00417768164,
-        0.246640727,
-        1.50140941,
-    ]
+    if np.any(mask_lesser):
+        x_l = x_arr[mask_lesser]
+        p_l = np.full_like(x_l, _ERFINV_COEFFS_LESSER[0])
+        w_l = w[mask_lesser]
+        w_l -= 2.5
+        for c in _ERFINV_COEFFS_LESSER[1:]:
+            p_l *= w_l
+            p_l += c
+        out[mask_lesser] = p_l * x_l
 
-    coefficients_greater_equal = [
-        -0.000200214257,
-        0.000100950558,
-        0.00134934322,
-        -0.00367342844,
-        0.00573950773,
-        -0.0076224613,
-        0.00943887047,
-        1.00167406,
-        2.83297682,
-    ]
+    mask_ge = ~mask_lesser
+    if np.any(mask_ge):
+        x_ge = x_arr[mask_ge]
+        p_ge = np.full_like(x_ge, _ERFINV_COEFFS_GE[0])
+        w_ge = w[mask_ge]
+        np.sqrt(w_ge, out=w_ge)
+        w_ge -= 3.0
+        for c in _ERFINV_COEFFS_GE[1:]:
+            p_ge *= w_ge
+            p_ge += c
+        out[mask_ge] = p_ge * x_ge
 
-    p = np.where(
-        mask_lesser,
-        coefficients_lesser[0] + zeros,
-        coefficients_greater_equal[0] + zeros,
-    )
-
-    for c_l, c_ge in zip(
-        coefficients_lesser[1:], coefficients_greater_equal[1:]
-    ):
-        c = np.where(mask_lesser, c_l + zeros, c_ge + zeros)
-        p = c + p * w
-
-    return p * x
+    return out
 
 
 class Valmap(SimpleTransformation):
@@ -553,21 +578,17 @@ class CDFtoGaussianTransform(MapTransformation):
         sorted_target = data[self.sort_target_field]
         sorted_target_length, target_dim = sorted_target.shape
 
-        quantiles = np.stack(
-            [np.arange(sorted_target_length) for _ in range(target_dim)],
-            axis=1,
-        ) / float(sorted_target_length)
-
-        x_diff = np.diff(sorted_target, axis=0)
-        y_diff = np.diff(quantiles, axis=0)
-
-        # Calculate slopes of the pw-linear pieces.
-        slopes = np.where(
-            x_diff == 0.0, np.zeros_like(x_diff), y_diff / x_diff
+        inv_len = 1.0 / float(sorted_target_length)
+        quantiles = (
+            np.arange(sorted_target_length, dtype=np.float64)[:, None]
+            * inv_len
         )
 
-        zeroes = np.zeros_like(np.expand_dims(slopes[0, :], axis=0))
-        slopes = np.append(slopes, zeroes, axis=0)
+        x_diff = np.diff(sorted_target, axis=0)
+
+        # Calculate slopes of the pw-linear pieces without divide-by-zero on ties.
+        slopes = np.zeros((sorted_target_length, target_dim), dtype=np.float64)
+        np.divide(inv_len, x_diff, out=slopes[:-1], where=(x_diff != 0.0))
 
         # Calculate intercepts of the pw-linear pieces.
         intercepts = quantiles - slopes * sorted_target
@@ -685,21 +706,83 @@ class CDFtoGaussianTransform(MapTransformation):
         transformed_target
             Transformed target vector.
         """
-        transformed = list()
-        for sorted_vector, t, slope, intercept in zip(
-            sorted_vec.transpose(),
-            target.transpose(),
-            slopes.transpose(),
-            intercepts.transpose(),
-        ):
-            indices = self._search_sorted(sorted_vector, t)
-            transformed_value = slope[indices] * t + intercept[indices]
-            transformed.append(transformed_value)
-        return np.array(transformed).transpose()
+        target_dim = sorted_vec.shape[1]
+        num_sorted = sorted_vec.shape[0]
+        num_target = target.shape[0]
+        if num_sorted == 0 or num_target == 0 or target_dim == 0:
+            return np.empty((num_target, target_dim), dtype=slopes.dtype)
+
+        # Contiguous (D, T) layout enables cache-friendly flat 1D branchless binary search
+        # across all dimensions simultaneously without a Python loop over target_dim.
+        sv_t = np.ascontiguousarray(sorted_vec.T)
+        sv_flat = sv_t.ravel()
+        tgt_t = np.ascontiguousarray(target.T)
+        slopes_flat = np.ascontiguousarray(slopes.T).ravel()
+        intercepts_flat = np.ascontiguousarray(intercepts.T).ravel()
+        row_off = (np.arange(target_dim, dtype=np.intp) * num_sorted)[:, None]
+
+        pos = np.zeros((target_dim, num_target), dtype=np.int32)
+        cand = np.empty((target_dim, num_target), dtype=np.int32)
+        flat_idx = np.empty((target_dim, num_target), dtype=np.intp)
+        cond = np.empty((target_dim, num_target), dtype=np.bool_)
+        in_b = np.empty((target_dim, num_target), dtype=np.bool_)
+
+        step = 1 << (num_sorted.bit_length() - 1)
+        first = True
+        while step:
+            if first:
+                vals = sv_t[:, step - 1 : step]
+                np.less(vals, tgt_t, out=cond)
+                np.add(pos, step, out=pos, where=cond)
+                first = False
+            else:
+                np.add(pos, step - 1, out=cand)
+                np.less(cand, num_sorted, out=in_b)
+                np.multiply(cand, in_b, out=cand)
+                np.add(row_off, cand, out=flat_idx)
+                vals = sv_flat[flat_idx]
+                np.less(vals, tgt_t, out=cond)
+                np.logical_and(cond, in_b, out=cond)
+                np.add(pos, step, out=pos, where=cond)
+            step >>= 1
+
+        # Resolve ties identically to searchsorted(left) + (right - left) // 2 - 1.
+        if num_sorted > 1 and not bool(np.all(sv_t[:, 1:] > sv_t[:, :-1])):
+            np.less(pos, num_sorted, out=in_b)
+            np.multiply(pos, in_b, out=cand)
+            np.add(row_off, cand, out=flat_idx)
+            np.equal(sv_flat[flat_idx], tgt_t, out=cond)
+            np.logical_and(cond, in_b, out=cond)
+            pos -= 1
+            if np.any(cond):
+                rows, cols = np.nonzero(cond)
+                tie_row_off = rows.astype(np.intp) * num_sorted
+                tie_vals = tgt_t[rows, cols]
+                left = pos[rows, cols] + 1
+                lo = left.copy()
+                hi = np.full_like(lo, num_sorted)
+                while True:
+                    active = lo < hi
+                    if not np.any(active):
+                        break
+                    mid = (lo + hi) >> 1
+                    mid_safe = np.where(active, mid, 0)
+                    gt = active & (sv_flat[tie_row_off + mid_safe] > tie_vals)
+                    lo = np.where(active, np.where(gt, lo, mid + 1), lo)
+                    hi = np.where(active, np.where(gt, mid, hi), hi)
+                pos[rows, cols] = left + ((lo - left) >> 1) - 1
+        else:
+            pos -= 1
+
+        np.clip(pos, 0, num_sorted - 1, out=pos)
+        np.add(row_off, pos, out=flat_idx)
+        out_t = slopes_flat[flat_idx] * tgt_t
+        out_t += intercepts_flat[flat_idx]
+        return np.ascontiguousarray(out_t.T)
 
     @staticmethod
     def standard_gaussian_cdf(x: np.ndarray) -> np.ndarray:
-        u = x / (np.sqrt(2.0))
+        u = x / _SQRT_2
         return (erf(u) + 1.0) / 2.0
 
     @staticmethod
@@ -781,61 +864,54 @@ def cdf_to_gaussian_forward_transform(
         Forward transformed outputs.
     """
 
-    def _empirical_cdf_inverse_transform(
-        batch_target_sorted: np.ndarray,
-        batch_predictions: np.ndarray,
-        slopes: np.ndarray,
-        intercepts: np.ndarray,
-    ) -> np.ndarray:
-        """
-        Apply forward transformation of the empirical CDF.
+    batch_target_sorted = np.ascontiguousarray(
+        tensor_to_numpy(input_batch["past_target_sorted"])
+    )
+    slopes = np.ascontiguousarray(tensor_to_numpy(input_batch["slopes"]))
+    intercepts = np.ascontiguousarray(
+        tensor_to_numpy(input_batch["intercepts"])
+    )
+    num_timesteps = batch_target_sorted.shape[1]
+    max_idx = num_timesteps - 1
 
-        Parameters
-        ----------
-        batch_target_sorted
-            Sorted targets of the input batch.
-        batch_predictions
-            Predictions of the underlying probability distribution
-        slopes
-            Slopes of the piece-wise linear function.
-        intercepts
-            Intercepts of the piece-wise linear function.
+    batch_size, samples, _, target_dim = outputs.shape
+    if outputs.size == 0:
+        return outputs
 
-        Returns
-        -------
-        outputs
-            Forward transformed outputs.
-        """
+    sv_flat = batch_target_sorted.ravel()
+    sl_flat = slopes.ravel()
+    ic_flat = intercepts.ravel()
+    b_off = (
+        np.arange(batch_size, dtype=np.intp) * (num_timesteps * target_dim)
+    )[:, None, None]
+    d_off = np.arange(target_dim, dtype=np.intp)[None, None, :]
 
-        num_timesteps = batch_target_sorted.shape[1]
-        indices = np.floor(batch_predictions * num_timesteps)
-        # indices = indices - 1
-        # for now project into [0, 1]
-        indices = np.clip(indices, 0, num_timesteps - 1)
-        indices = indices.astype(int)
+    inplace = isinstance(outputs, np.ndarray) and outputs.flags.writeable
+    if not inplace:
+        outputs = outputs.copy()
 
-        transformed = np.where(
-            np.take_along_axis(slopes, indices, axis=1) != 0.0,
-            (
-                batch_predictions
-                - np.take_along_axis(intercepts, indices, axis=1)
-            )
-            / np.take_along_axis(slopes, indices, axis=1),
-            np.take_along_axis(batch_target_sorted, indices, axis=1),
-        )
-        return transformed
+    # Process one L2-resident sample slice at a time with hoisted conversions and
+    # 1D flat gathers, avoiding divide-by-zero when slopes == 0.
+    res_dtype = np.result_type(outputs.dtype, slopes.dtype, intercepts.dtype)
+    for sample_index in range(samples):
+        x = outputs[:, sample_index, :, :]
+        cdf_all = CDFtoGaussianTransform.standard_gaussian_cdf(x)
+        indices = np.floor(cdf_all * num_timesteps)
+        np.clip(indices, 0, max_idx, out=indices)
+        flat_indices = indices.astype(np.intp, copy=False)
+        flat_indices *= target_dim
+        flat_indices += b_off
+        flat_indices += d_off
 
-    # applies inverse cdf to all outputs
-    samples = outputs.shape[1]
-    for sample_index in range(0, samples):
-        outputs[:, sample_index, :, :] = _empirical_cdf_inverse_transform(
-            tensor_to_numpy(input_batch["past_target_sorted"]),
-            CDFtoGaussianTransform.standard_gaussian_cdf(
-                outputs[:, sample_index, :, :]
-            ),
-            tensor_to_numpy(input_batch["slopes"]),
-            tensor_to_numpy(input_batch["intercepts"]),
-        )
+        s_g = sl_flat[flat_indices]
+        i_g = ic_flat[flat_indices]
+        t_g = sv_flat[flat_indices]
+
+        nz = s_g != 0.0
+        res = t_g.astype(res_dtype, copy=False)
+        np.divide(cdf_all - i_g, s_g, out=res, where=nz)
+        x[...] = res
+
     return outputs
 
 
