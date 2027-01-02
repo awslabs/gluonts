@@ -715,6 +715,113 @@ def test_gaussian_ppf():
     assert np.allclose(y_gluonts, y_scipy, atol=1e-7)
 
 
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+@pytest.mark.parametrize("num_sorted", [1, 2, 5, 17, 64, 128])
+def test_cdf_forward_transform_exact_with_ties(dtype, num_sorted):
+    rng = np.random.default_rng(42)
+    target_dim = 16
+    num_queries = 32
+
+    sorted_vec = np.sort(
+        rng.standard_normal((num_sorted, target_dim)).astype(dtype), axis=0
+    )
+    # Inject ties and a constant column
+    if num_sorted >= 4:
+        sorted_vec[1:4, 0] = sorted_vec[1, 0]
+        sorted_vec[:, 1] = 0.0
+    slopes = rng.uniform(0.01, 1.0, size=(num_sorted, target_dim)).astype(
+        dtype
+    )
+    slopes[-1, :] = 0.0
+    intercepts = rng.uniform(-0.5, 0.5, size=(num_sorted, target_dim)).astype(
+        dtype
+    )
+
+    # Include exact hits, below-min, and above-max queries
+    target = rng.standard_normal((num_queries, target_dim)).astype(dtype)
+    target[0, :] = sorted_vec[0, :] - 1.0
+    target[1, :] = sorted_vec[0, :]
+    target[2, :] = sorted_vec[-1, :]
+    target[3, :] = sorted_vec[-1, :] + 1.0
+
+    tf = transform.CDFtoGaussianTransform(
+        target_dim=target_dim,
+        target_field=FieldName.TARGET,
+        observed_values_field=FieldName.OBSERVED_VALUES,
+    )
+    actual = tf._forward_transform(sorted_vec, target, slopes, intercepts)
+
+    expected = np.empty_like(actual)
+    for d in range(target_dim):
+        idx = tf._search_sorted(sorted_vec[:, d], target[:, d])
+        expected[:, d] = slopes[idx, d] * target[:, d] + intercepts[idx, d]
+
+    np.testing.assert_array_equal(actual, expected)
+
+
+def test_cdf_to_gaussian_forward_transform_no_warning_and_exact():
+    rng = np.random.default_rng(7)
+    B, S, H, T, D = 4, 10, 6, 32, 8
+    sorted_targets = np.sort(
+        rng.standard_normal((B, T, D)).astype(np.float32), axis=1
+    )
+    slopes = rng.uniform(0.1, 2.0, size=(B, T, D)).astype(np.float32)
+    # Zero slopes in both interior ties and trailing piece
+    slopes[:, -1, :] = 0.0
+    slopes[:, 3, 0] = 0.0
+    intercepts = rng.uniform(-1.0, 1.0, size=(B, T, D)).astype(np.float32)
+    outputs = rng.standard_normal((B, S, H, D)).astype(np.float32) * 3.0
+
+    batch = {
+        "past_target_sorted": sorted_targets,
+        "slopes": slopes,
+        "intercepts": intercepts,
+    }
+    actual = transform.cdf_to_gaussian_forward_transform(batch, outputs.copy())
+
+    # Verify against reference take_along_axis formula
+    expected = outputs.copy()
+    for s in range(S):
+        cdf = transform.CDFtoGaussianTransform.standard_gaussian_cdf(
+            outputs[:, s, :, :]
+        )
+        idx = np.clip(np.floor(cdf * T), 0, T - 1).astype(int)
+        s_g = np.take_along_axis(slopes, idx, axis=1)
+        i_g = np.take_along_axis(intercepts, idx, axis=1)
+        t_g = np.take_along_axis(sorted_targets, idx, axis=1)
+        expected[:, s, :, :] = np.where(
+            s_g != 0.0, (cdf - i_g) / np.where(s_g != 0.0, s_g, 1.0), t_g
+        )
+
+    np.testing.assert_array_equal(actual, expected)
+
+    # Read-only outputs array should also work without mutating input
+    ro_outputs = outputs.copy()
+    ro_outputs.flags.writeable = False
+    ro_res = transform.cdf_to_gaussian_forward_transform(batch, ro_outputs)
+    np.testing.assert_array_equal(ro_res, expected)
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_erf_erfinv_special_values(dtype):
+    from gluonts.transform.convert import erf, erfinv
+
+    x_erf = np.array([-1000.0, -5.0, -0.0, 0.0, 0.5, 5.0, 1000.0], dtype=dtype)
+    res_erf = erf(x_erf)
+    assert res_erf.dtype == dtype
+    assert np.all(np.isfinite(res_erf))
+    assert abs(res_erf[0] - (-1.0)) < 1e-6
+    assert abs(res_erf[2]) < 1e-6
+    assert abs(res_erf[3]) < 1e-6
+    assert abs(res_erf[-1] - 1.0) < 1e-6
+
+    x_ppf = np.array([-0.999999, -0.5, 0.0, 0.5, 0.999999], dtype=dtype)
+    res_ppf = erfinv(x_ppf)
+    assert res_ppf.dtype == dtype
+    assert np.all(np.isfinite(res_ppf))
+    np.testing.assert_allclose(erf(res_ppf), x_ppf, atol=1e-5)
+
+
 def test_target_dim_indicator():
     target = np.array([0, 2, 3, 10]).tolist()
 
