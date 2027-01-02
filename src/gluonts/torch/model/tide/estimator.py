@@ -193,10 +193,14 @@ class TiDEEstimator(PyTorchLightningEstimator):
         self.decoder_hidden_dim = decoder_hidden_dim or 4
         self.temporal_hidden_dim = temporal_hidden_dim or 4
         self.distr_hidden_dim = distr_hidden_dim or 4
-        self.num_layers_encoder = num_layers_encoder or 1
-        self.num_layers_decoder = num_layers_decoder or 1
+        self.num_layers_encoder = (
+            num_layers_encoder if num_layers_encoder is not None else 1
+        )
+        self.num_layers_decoder = (
+            num_layers_decoder if num_layers_decoder is not None else 1
+        )
         self.decoder_output_dim = decoder_output_dim or 4
-        self.dropout_rate = dropout_rate or 0.3
+        self.dropout_rate = dropout_rate if dropout_rate is not None else 0.3
 
         self.num_feat_dynamic_proj = num_feat_dynamic_proj or 2
         self.num_feat_dynamic_real = num_feat_dynamic_real

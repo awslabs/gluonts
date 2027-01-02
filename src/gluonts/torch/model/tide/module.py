@@ -249,6 +249,8 @@ class TiDEModel(nn.Module):
 
         assert context_length > 0
         assert prediction_length > 0
+        assert num_layers_encoder >= 1
+        assert num_layers_decoder >= 1
         assert num_feat_dynamic_real > 0
         assert num_feat_static_real > 0
         assert num_feat_static_cat > 0
@@ -305,7 +307,7 @@ class TiDEModel(nn.Module):
             layer_norm,
         )
         self.dense_decoder = DenseDecoder(
-            num_layers_encoder,
+            num_layers_decoder,
             decoder_hidden_dim,
             prediction_length * decoder_output_dim,
             dropout_rate,
