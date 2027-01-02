@@ -134,17 +134,68 @@ def lagged_sequence_values(
     Tensor
         A tensor of shape (*sequence.shape, len(indices)).
     """
+    seq_len = sequence.shape[dim]
+    if not indices:
+        return torch.empty(
+            (*sequence.shape, 0),
+            dtype=sequence.dtype,
+            device=sequence.device,
+        )
+
     assert max(indices) <= prior_sequence.shape[dim], (
         f"lags cannot go further than prior sequence length, found lag"
         f" {max(indices)} while prior sequence is only"
         f" {prior_sequence.shape[dim]}-long"
     )
 
+    if min(indices) >= 0:
+        max_lag = max(indices)
+        if max_lag == 0:
+            if prior_sequence.requires_grad:
+                tail = torch.cat(
+                    (prior_sequence.narrow(dim, 0, 0), sequence), dim=dim
+                )
+            else:
+                tail = sequence
+        else:
+            prior_len = prior_sequence.shape[dim]
+            if max_lag < prior_len:
+                prior_tail = prior_sequence.narrow(
+                    dim, prior_len - max_lag, max_lag
+                )
+                tail = torch.cat((prior_tail, sequence), dim=dim)
+            else:
+                tail = torch.cat((prior_sequence, sequence), dim=dim)
+
+        base = torch.arange(
+            max_lag,
+            max_lag + seq_len,
+            dtype=torch.long,
+            device=sequence.device,
+        ).unsqueeze(1)
+        lag_tensor = torch.tensor(
+            indices, dtype=torch.long, device=sequence.device
+        ).unsqueeze(0)
+        gather_indices = (base - lag_tensor).reshape(-1)
+
+        moved = tail.movedim(dim, 0)
+        gathered = torch.index_select(moved, 0, gather_indices)
+        gathered = gathered.reshape((seq_len, len(indices)) + moved.shape[1:])
+        ndim = tail.ndim
+        norm_dim = dim % ndim
+        perm = (
+            list(range(2, 2 + norm_dim))
+            + [0]
+            + list(range(2 + norm_dim, ndim + 1))
+            + [1]
+        )
+        return gathered.permute(perm)
+
     full_sequence = torch.cat((prior_sequence, sequence), dim=dim)
 
     lags_values = []
     for lag_index in indices:
-        begin_index = -lag_index - sequence.shape[dim]
+        begin_index = -lag_index - seq_len
         end_index = -lag_index if lag_index > 0 else None
         lags_values.append(
             slice_along_dim(
@@ -202,7 +253,7 @@ def slice_along_dim(a: torch.Tensor, dim: int, slice_: slice) -> torch.Tensor:
     """
     idx = [slice(None)] * len(a.shape)
     idx[dim] = slice_
-    return a[idx]
+    return a[tuple(idx)]
 
 
 def take_last(a: torch.Tensor, dim: int, num: int) -> torch.Tensor:

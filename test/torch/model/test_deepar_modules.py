@@ -243,3 +243,130 @@ def test_rnn_input(
 
     for idx, lag in enumerate(lags_seq):
         assert torch.equal(ref - lag, rnn_input[0, :, idx])
+
+
+@pytest.mark.parametrize(
+    "prediction_length, lags_seq, num_parallel_samples, scaling",
+    [
+        (1, [1], 10, True),
+        (2, [1], 10, False),
+        (7, [1, 2, 5], 16, True),
+        (12, [1, 10, 3, 10], 8, True),
+        (24, [1, 2, 7, 14, 28], 20, False),
+    ],
+)
+def test_deepar_forward_ring_buffer_exact_equivalence(
+    prediction_length: int,
+    lags_seq: List[int],
+    num_parallel_samples: int,
+    scaling: bool,
+):
+    torch.manual_seed(123)
+    batch_size = 3
+    context_length = 8
+    model = DeepARModel(
+        freq="D",
+        context_length=context_length,
+        prediction_length=prediction_length,
+        num_feat_dynamic_real=3,
+        num_feat_static_real=2,
+        num_feat_static_cat=2,
+        cardinality=[4, 5],
+        lags_seq=lags_seq,
+        scaling=scaling,
+        num_parallel_samples=num_parallel_samples,
+    )
+    model.eval()
+
+    feat_static_cat = torch.randint(0, 4, (batch_size, 2))
+    feat_static_real = torch.randn(batch_size, 2)
+    past_time_feat = torch.randn(batch_size, model._past_length, 3)
+    past_target = torch.rand(batch_size, model._past_length) * 50.0 + 1.0
+    past_observed_values = torch.ones(batch_size, model._past_length)
+    future_time_feat = torch.randn(batch_size, prediction_length, 3)
+
+    with torch.no_grad():
+        torch.manual_seed(999)
+        actual = model(
+            feat_static_cat,
+            feat_static_real,
+            past_time_feat,
+            past_target,
+            past_observed_values,
+            future_time_feat,
+        )
+
+        # Reference unrolled decoding using full history concatenation
+        torch.manual_seed(999)
+        params, scale, _, static_feat, state = model.unroll_lagged_rnn(
+            feat_static_cat,
+            feat_static_real,
+            past_time_feat,
+            past_target,
+            past_observed_values,
+            future_time_feat[:, :1],
+        )
+        rep_scale = scale.repeat_interleave(num_parallel_samples, dim=0)
+        rep_static = static_feat.repeat_interleave(
+            num_parallel_samples, dim=0
+        ).unsqueeze(1)
+        rep_past = (
+            past_target.repeat_interleave(num_parallel_samples, dim=0)
+            / rep_scale
+        )
+        rep_time = future_time_feat.repeat_interleave(
+            num_parallel_samples, dim=0
+        )
+        rep_state = [
+            s.repeat_interleave(num_parallel_samples, dim=1) for s in state
+        ]
+        rep_params = [
+            p.repeat_interleave(num_parallel_samples, dim=0) for p in params
+        ]
+        distr = model.output_distribution(
+            rep_params, trailing_n=1, scale=rep_scale
+        )
+        sample = distr.sample()
+        samples = [sample]
+        for k in range(1, prediction_length):
+            scaled = sample / rep_scale
+            feats = torch.cat((rep_static, rep_time[:, k : k + 1]), dim=-1)
+            full = torch.cat((rep_past, scaled), dim=1)
+            lags = torch.stack(
+                [
+                    full[:, -lag - 1 : -lag if lag > 0 else None]
+                    for lag in model.lags_seq
+                ],
+                dim=-1,
+            )
+            rnn_in = torch.cat((lags, feats), dim=-1)
+            out, rep_state = model.rnn(rnn_in, rep_state)
+            rep_past = torch.cat((rep_past, scaled), dim=1)
+            p = model.param_proj(out)
+            sample = model.output_distribution(p, scale=rep_scale).sample()
+            samples.append(sample)
+        expected = torch.cat(samples, dim=1).reshape(
+            -1, num_parallel_samples, prediction_length
+        )
+
+    assert torch.equal(actual, expected)
+
+
+def test_deepar_unroll_and_loss_backward_grad():
+    torch.manual_seed(0)
+    model = DeepARModel(
+        freq="D",
+        context_length=4,
+        prediction_length=6,
+        lags_seq=[1, 2, 4, 8],
+        num_parallel_samples=3,
+    )
+    inputs = model.describe_inputs(batch_size=2).zeros()
+    inputs["past_target"] = torch.randn_like(inputs["past_target"]) + 2.0
+    inputs["future_target"] = torch.randn(2, 6) + 2.0
+    inputs["future_observed_values"] = torch.ones(2, 6)
+    inputs["past_target"].requires_grad_(True)
+    loss = model.loss(**inputs).sum()
+    grad = torch.autograd.grad(loss, inputs["past_target"])[0]
+    assert grad.shape == inputs["past_target"].shape
+    assert torch.isfinite(grad).all()

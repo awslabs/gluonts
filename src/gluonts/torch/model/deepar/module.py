@@ -429,52 +429,79 @@ class DeepARModel(nn.Module):
         repeated_scale = scale.repeat_interleave(
             repeats=num_parallel_samples, dim=0
         )
-        repeated_static_feat = static_feat.repeat_interleave(
-            repeats=num_parallel_samples, dim=0
-        ).unsqueeze(dim=1)
-        repeated_past_target = (
-            past_target.repeat_interleave(repeats=num_parallel_samples, dim=0)
-            / repeated_scale
-        )
-        repeated_time_feat = future_time_feat.repeat_interleave(
-            repeats=num_parallel_samples, dim=0
-        )
         repeated_state = [
             s.repeat_interleave(repeats=num_parallel_samples, dim=1)
             for s in state
         ]
 
+        # Slice the last context step before repeating across parallel samples.
         repeated_params = [
-            s.repeat_interleave(repeats=num_parallel_samples, dim=0)
+            s[:, -1:].repeat_interleave(repeats=num_parallel_samples, dim=0)
             for s in params
         ]
-        distr = self.output_distribution(
-            repeated_params, trailing_n=1, scale=repeated_scale
-        )
+        distr = self.output_distribution(repeated_params, scale=repeated_scale)
         next_sample = distr.sample()
         future_samples = [next_sample]
 
-        for k in range(1, self.prediction_length):
-            scaled_next_sample = next_sample / repeated_scale
-            next_features = torch.cat(
-                (repeated_static_feat, repeated_time_feat[:, k : k + 1]),
-                dim=-1,
-            )
-            next_lags = lagged_sequence_values(
-                self.lags_seq, repeated_past_target, scaled_next_sample, dim=-1
-            )
-            rnn_input = torch.cat((next_lags, next_features), dim=-1)
+        prediction_length = self.prediction_length
+        if prediction_length > 1:
+            lags_seq = self.lags_seq
+            max_lag = max(lags_seq)
+            buf_len = max_lag + 1
+            device = next_sample.device
 
-            output, repeated_state = self.rnn(rnn_input, repeated_state)
-
-            repeated_past_target = torch.cat(
-                (repeated_past_target, scaled_next_sample), dim=1
+            # Precompute static + future dynamic features at batch size before repeating.
+            expanded_static = unsqueeze_expand(
+                static_feat, dim=-2, size=prediction_length - 1
+            )
+            future_features = torch.cat(
+                (expanded_static, future_time_feat[:, 1:]), dim=-1
+            )
+            repeated_future_features = future_features.repeat_interleave(
+                repeats=num_parallel_samples, dim=0
             )
 
-            params = self.param_proj(output)
-            distr = self.output_distribution(params, scale=repeated_scale)
-            next_sample = distr.sample()
-            future_samples.append(next_sample)
+            # Time-major ring buffer of shape (max_lag + 1, batch * num_parallel_samples)
+            # so each decoding step writes one contiguous row and gathers all lags in one op.
+            scaled_y0 = next_sample / repeated_scale
+            if max_lag > 0:
+                prior_tail = (
+                    past_target[:, -max_lag:].repeat_interleave(
+                        repeats=num_parallel_samples, dim=0
+                    )
+                    / repeated_scale
+                )
+                lag_buf = torch.cat(
+                    (prior_tail.T.contiguous(), scaled_y0.T), dim=0
+                )
+            else:
+                lag_buf = scaled_y0.T.contiguous()
+
+            head = max_lag
+            for k in range(1, prediction_length):
+                lag_idx = torch.tensor(
+                    [(head - lag) % buf_len for lag in lags_seq],
+                    dtype=torch.long,
+                    device=device,
+                )
+                next_lags = torch.index_select(
+                    lag_buf, 0, lag_idx
+                ).T.unsqueeze(1)
+                rnn_input = torch.cat(
+                    (next_lags, repeated_future_features[:, k - 1 : k]),
+                    dim=-1,
+                )
+
+                output, repeated_state = self.rnn(rnn_input, repeated_state)
+
+                params = self.param_proj(output)
+                distr = self.output_distribution(params, scale=repeated_scale)
+                next_sample = distr.sample()
+                future_samples.append(next_sample)
+
+                if k < prediction_length - 1:
+                    head = (head + 1) % buf_len
+                    lag_buf[head] = (next_sample / repeated_scale).squeeze(1)
 
         future_samples_concat = torch.cat(future_samples, dim=1)
 
