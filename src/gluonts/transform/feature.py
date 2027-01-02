@@ -11,16 +11,41 @@
 # express or implied. See the License for the specific language governing
 # permissions and limitations under the License.
 
-from typing import List, Optional, Union, Type
+from functools import lru_cache
+from types import FunctionType
+from typing import Dict, List, Optional, Tuple, Type, Union
 
 import numpy as np
 import pandas as pd
-from pandas.tseries.offsets import BaseOffset
+from pandas.tseries.offsets import (
+    BaseOffset,
+    Day,
+    Hour,
+    Micro,
+    Milli,
+    Minute,
+    MonthEnd,
+    Nano,
+    QuarterEnd,
+    Second,
+    Week,
+    YearEnd,
+)
 
 from gluonts.core.component import validated
 from gluonts.dataset.common import DataEntry
 from gluonts.dataset.field_names import FieldName
-from gluonts.time_feature import TimeFeature
+from gluonts.time_feature import (
+    TimeFeature,
+    day_of_month,
+    day_of_week,
+    day_of_year,
+    hour_of_day,
+    minute_of_hour,
+    month_of_year,
+    second_of_minute,
+    week_of_year,
+)
 from gluonts.util import freq_to_offset
 
 from ._base import MapTransformation, SimpleTransformation
@@ -314,6 +339,139 @@ class AddConstFeature(MapTransformation):
         return data
 
 
+_MOD400_DAYS = 146097
+_CIVIL_EPOCH_OFFSET = 719468
+_D5_DOW, _D5_DOM, _D5_DOY, _D5_MOY, _D5_WOY = range(5)
+
+_DAYS_IN_MONTH = np.array(
+    [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31], dtype=np.int64
+)
+_DAYS_IN_MONTH_LEAP = np.array(
+    [0, 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31], dtype=np.int64
+)
+
+_TIME_FEATURE_TO_CODE: Dict[object, int] = {
+    day_of_month: _D5_DOM,
+    day_of_week: _D5_DOW,
+    day_of_year: _D5_DOY,
+    month_of_year: _D5_MOY,
+    week_of_year: _D5_WOY,
+}
+
+
+def _days_from_civil_scalar(y: int, m: int, d: int) -> int:
+    if m <= 2:
+        y -= 1
+    era = y // 400
+    yoe = y - era * 400
+    doy = (153 * (m + (-3 if m > 2 else 9)) + 2) // 5 + d - 1
+    doe = yoe * 365 + yoe // 4 - yoe // 100 + doy
+    return era * 146097 + doe - _CIVIL_EPOCH_OFFSET
+
+
+def _days_from_civil_vec(
+    y: np.ndarray, m: np.ndarray, d: np.ndarray
+) -> np.ndarray:
+    y_adj = y - (m <= 2)
+    era = y_adj // 400
+    yoe = y_adj - era * 400
+    mp = m + np.where(m > 2, -3, 9)
+    doy = (153 * mp + 2) // 5 + d - 1
+    doe = yoe * 365 + yoe // 4 - yoe // 100 + doy
+    return era * 146097 + doe - _CIVIL_EPOCH_OFFSET
+
+
+# Exact 400-year Gregorian calendar ring tables (Z / 146097Z), lazily built per dtype.
+@lru_cache(maxsize=4)
+def _get_ring_tables(dtype: np.dtype) -> Dict[str, np.ndarray]:
+    t_z = np.arange(_MOD400_DAYS, dtype=np.int64) - (
+        _CIVIL_EPOCH_OFFSET % _MOD400_DAYS
+    )
+    z_s = t_z + _CIVIL_EPOCH_OFFSET
+    era = z_s // _MOD400_DAYS
+    doe = z_s - era * _MOD400_DAYS
+    yoe = (doe - doe // 1460 + doe // 36524 - doe // 146096) // 365
+    doy_mar = doe - (365 * yoe + yoe // 4 - yoe // 100)
+    mp = (5 * doy_mar + 2) // 153
+    d = doy_mar - (153 * mp + 2) // 5 + 1
+    m = mp + np.where(mp < 10, 3, -9)
+    y = yoe + era * 400 + (m <= 2)
+    is_leap = (y % 4 == 0) & ((y % 100 != 0) | (y % 400 == 0))
+    doy = np.where(m >= 3, doy_mar + 60 + is_leap, doy_mar - 305)
+    dow = (t_z + 3) % 7
+
+    thu = t_z + (3 - dow)
+    thu_s = thu + _CIVIL_EPOCH_OFFSET
+    thu_era = thu_s // _MOD400_DAYS
+    thu_doe = thu_s - thu_era * _MOD400_DAYS
+    thu_yoe = (
+        thu_doe - thu_doe // 1460 + thu_doe // 36524 - thu_doe // 146096
+    ) // 365
+    thu_doy_mar = thu_doe - (365 * thu_yoe + thu_yoe // 4 - thu_yoe // 100)
+    thu_mp = (5 * thu_doy_mar + 2) // 153
+    thu_m = thu_mp + np.where(thu_mp < 10, 3, -9)
+    thu_y = thu_yoe + thu_era * 400 + (thu_m <= 2)
+    thu_leap = (thu_y % 4 == 0) & ((thu_y % 100 != 0) | (thu_y % 400 == 0))
+    thu_doy = np.where(
+        thu_m >= 3, thu_doy_mar + 60 + thu_leap, thu_doy_mar - 305
+    )
+    jan1_dow = (4 - thu_doy) % 7
+    wk = 1 + (thu_doy - (1 + (3 - jan1_dow) % 7)) // 7
+
+    d5 = np.ascontiguousarray(
+        np.column_stack(
+            [
+                dow / 6.0 - 0.5,
+                (d - 1) / 30.0 - 0.5,
+                (doy - 1) / 365.0 - 0.5,
+                (m - 1) / 11.0 - 0.5,
+                (wk - 1) / 52.0 - 0.5,
+            ]
+        ),
+        dtype=dtype,
+    )
+    tables = {
+        "d5": d5,
+        "d5_t": np.ascontiguousarray(d5.T),
+        "m12": (np.arange(12, dtype=np.float64) / 11.0 - 0.5).astype(dtype),
+        "h24": (np.arange(24, dtype=np.float64) / 23.0 - 0.5).astype(dtype),
+        "m60": (np.arange(60, dtype=np.float64) / 59.0 - 0.5).astype(dtype),
+        "s60": (np.arange(60, dtype=np.float64) / 59.0 - 0.5).astype(dtype),
+    }
+    for arr in tables.values():
+        arr.flags.writeable = False
+    return tables
+
+
+def _get_ring_table(kind: str, dtype: np.dtype) -> np.ndarray:
+    return _get_ring_tables(dtype)[kind]
+
+
+def _fill_repeated_blocks(
+    row: np.ndarray, pattern: np.ndarray, offset: int, length: int
+) -> None:
+    period = len(pattern)
+    if offset:
+        first_len = min(period - offset, length)
+        row[:first_len] = pattern[offset : offset + first_len]
+        if length <= first_len:
+            return
+        rem_len = length - first_len
+        q, r = divmod(rem_len, period)
+        if q:
+            row[first_len : first_len + q * period].reshape(q, period)[
+                :
+            ] = pattern
+        if r:
+            row[length - r :] = pattern[:r]
+    else:
+        q, r = divmod(length, period)
+        if q:
+            row[: q * period].reshape(q, period)[:] = pattern
+        if r:
+            row[length - r :] = pattern[:r]
+
+
 class AddTimeFeatures(MapTransformation):
     """
     Adds a set of time features.
@@ -353,6 +511,332 @@ class AddTimeFeatures(MapTransformation):
         self.output_field = output_field
         self.dtype = dtype
 
+        self._fast_dtype: Optional[np.dtype] = None
+        self._fast_plan: Optional[
+            Tuple[
+                int,
+                Optional[int],
+                Optional[int],
+                Optional[int],
+                Tuple[Tuple[int, int], ...],
+            ]
+        ] = None
+        np_dtype = np.dtype(dtype)
+        if np_dtype in (np.dtype(np.float32), np.dtype(np.float64)):
+            daily_pairs: List[Tuple[int, int]] = []
+            sec_row: Optional[int] = None
+            min_row: Optional[int] = None
+            hour_row: Optional[int] = None
+            valid = True
+            for row_idx, feat in enumerate(time_features):
+                if feat is hour_of_day and hour_row is None:
+                    hour_row = row_idx
+                elif feat is minute_of_hour and min_row is None:
+                    min_row = row_idx
+                elif feat is second_of_minute and sec_row is None:
+                    sec_row = row_idx
+                elif isinstance(feat, FunctionType):
+                    code = _TIME_FEATURE_TO_CODE.get(feat)
+                    if code is None:
+                        valid = False
+                        break
+                    daily_pairs.append((row_idx, code))
+                else:
+                    valid = False
+                    break
+            if valid:
+                self._fast_dtype = np_dtype
+                self._fast_plan = (
+                    len(time_features),
+                    sec_row,
+                    min_row,
+                    hour_row,
+                    tuple(daily_pairs),
+                )
+
+    def _fast_map_transform(
+        self, start: pd.Period, length: int
+    ) -> Optional[np.ndarray]:
+        plan = self._fast_plan
+        if plan is None or length < 0 or not isinstance(start, pd.Period):
+            return None
+
+        n_feats, sec_row, min_row, hour_row, daily_pairs = plan
+        dtype = self._fast_dtype
+        assert dtype is not None
+        if length == 0:
+            return np.empty((n_feats, 0), dtype=dtype)
+
+        freq = start.freq
+        n = freq.n
+
+        if isinstance(freq, Hour):
+            if n == 1:
+                d0, rem0 = divmod(start.ordinal, 24)
+                first_len = min(24 - rem0, length)
+                out = np.empty((n_feats, length), dtype=dtype)
+
+                if sec_row is not None:
+                    out[sec_row].fill(-0.5)
+                if min_row is not None:
+                    out[min_row].fill(-0.5)
+                if hour_row is not None:
+                    _fill_repeated_blocks(
+                        out[hour_row],
+                        _get_ring_table("h24", dtype),
+                        rem0,
+                        length,
+                    )
+
+                # Block-broadcast daily features: gather once per calendar day.
+                if daily_pairs:
+                    d5 = _get_ring_table("d5", dtype)
+                    idx0 = (d0 + _CIVIL_EPOCH_OFFSET) % _MOD400_DAYS
+                    row0 = d5[idx0]
+                    k_daily = len(daily_pairs)
+                    first_row = daily_pairs[0][0]
+                    cols = [c for _, c in daily_pairs]
+                    contiguous_rows = daily_pairs[-1][
+                        0
+                    ] - first_row + 1 == k_daily and all(
+                        daily_pairs[j][0] == first_row + j
+                        for j in range(k_daily)
+                    )
+                    prefix_cols = contiguous_rows and cols == list(
+                        range(k_daily)
+                    )
+                    if prefix_cols:
+                        out[
+                            first_row : first_row + k_daily, :first_len
+                        ] = row0[:k_daily, None]
+                        if length > first_len:
+                            rem_len = length - first_len
+                            q, r = divmod(rem_len, 24)
+                            if q:
+                                idx = (
+                                    d0
+                                    + 1
+                                    + np.arange(q, dtype=np.int64)
+                                    + _CIVIL_EPOCH_OFFSET
+                                )
+                                idx %= _MOD400_DAYS
+                                out[
+                                    first_row : first_row + k_daily,
+                                    first_len : first_len + q * 24,
+                                ].reshape(k_daily, q, 24)[:] = d5[
+                                    idx, :k_daily
+                                ].T[:, :, None]
+                            if r:
+                                idx_r = (
+                                    d0 + 1 + q + _CIVIL_EPOCH_OFFSET
+                                ) % _MOD400_DAYS
+                                out[
+                                    first_row : first_row + k_daily,
+                                    length - r :,
+                                ] = d5[idx_r, :k_daily, None]
+                    else:
+                        for row_idx, d5_col in daily_pairs:
+                            out[row_idx, :first_len] = row0[d5_col]
+                        if length > first_len:
+                            rem_len = length - first_len
+                            q, r = divmod(rem_len, 24)
+                            if q:
+                                idx = (
+                                    d0
+                                    + 1
+                                    + np.arange(q, dtype=np.int64)
+                                    + _CIVIL_EPOCH_OFFSET
+                                )
+                                idx %= _MOD400_DAYS
+                                d_block = d5[idx]
+                                for row_idx, d5_col in daily_pairs:
+                                    out[
+                                        row_idx, first_len : first_len + q * 24
+                                    ].reshape(q, 24)[:] = d_block[
+                                        :, d5_col, None
+                                    ]
+                            if r:
+                                idx_r = (
+                                    d0 + 1 + q + _CIVIL_EPOCH_OFFSET
+                                ) % _MOD400_DAYS
+                                row_r = d5[idx_r]
+                                for row_idx, d5_col in daily_pairs:
+                                    out[row_idx, length - r :] = row_r[d5_col]
+                return out
+
+            ord_arr = start.ordinal + np.arange(length, dtype=np.int64) * n
+            z = ord_arr // 24
+            idx = z + _CIVIL_EPOCH_OFFSET
+            idx %= _MOD400_DAYS
+            out = np.empty((n_feats, length), dtype=dtype)
+            if sec_row is not None:
+                out[sec_row].fill(-0.5)
+            if min_row is not None:
+                out[min_row].fill(-0.5)
+            if hour_row is not None:
+                np.take(
+                    _get_ring_table("h24", dtype),
+                    ord_arr - z * 24,
+                    out=out[hour_row],
+                )
+            if daily_pairs:
+                d5_t = _get_ring_table("d5_t", dtype)
+                for row_idx, d5_col in daily_pairs:
+                    np.take(d5_t[d5_col], idx, out=out[row_idx])
+            return out
+
+        if (
+            isinstance(freq, Day)
+            or isinstance(freq, Week)
+            or isinstance(freq, (MonthEnd, QuarterEnd, YearEnd))
+        ):
+            out = np.empty((n_feats, length), dtype=dtype)
+            if sec_row is not None:
+                out[sec_row].fill(-0.5)
+            if min_row is not None:
+                out[min_row].fill(-0.5)
+            if hour_row is not None:
+                out[hour_row].fill(-0.5)
+
+            if isinstance(freq, (MonthEnd, QuarterEnd, YearEnd)):
+                if isinstance(freq, MonthEnd):
+                    step_m = n
+                elif isinstance(freq, QuarterEnd):
+                    step_m = 3 * n
+                else:
+                    step_m = 12 * n
+                ym = (start.year * 12 + (start.month - 1)) + (
+                    np.arange(length, dtype=np.int64) * step_m
+                )
+                moy_rows = [
+                    r_idx for r_idx, col in daily_pairs if col == _D5_MOY
+                ]
+                if moy_rows:
+                    m12 = _get_ring_table("m12", dtype)
+                    m_idx = ym % 12
+                    for moy_row in moy_rows:
+                        np.take(m12, m_idx, out=out[moy_row])
+                non_moy_pairs = [
+                    (r_idx, col)
+                    for r_idx, col in daily_pairs
+                    if col != _D5_MOY
+                ]
+                if non_moy_pairs:
+                    y = ym // 12
+                    m = (ym % 12) + 1
+                    is_leap = (y % 4 == 0) & ((y % 100 != 0) | (y % 400 == 0))
+                    d = np.where(
+                        is_leap, _DAYS_IN_MONTH_LEAP[m], _DAYS_IN_MONTH[m]
+                    )
+                    z = _days_from_civil_vec(y, m, d)
+                    idx = z + _CIVIL_EPOCH_OFFSET
+                    idx %= _MOD400_DAYS
+                    d5_t = _get_ring_table("d5_t", dtype)
+                    for row_idx, d5_col in non_moy_pairs:
+                        np.take(d5_t[d5_col], idx, out=out[row_idx])
+                return out
+
+            if isinstance(freq, Day):
+                z = start.ordinal + np.arange(length, dtype=np.int64) * n
+            else:
+                st_day = _days_from_civil_scalar(
+                    start.year, start.month, start.day
+                )
+                st_dow = (st_day + 3) % 7
+                z0 = st_day + (freq.weekday - st_dow) % 7
+                z = z0 + np.arange(length, dtype=np.int64) * (7 * n)
+
+            if daily_pairs:
+                idx = z + _CIVIL_EPOCH_OFFSET
+                idx %= _MOD400_DAYS
+                d5_t = _get_ring_table("d5_t", dtype)
+                for row_idx, d5_col in daily_pairs:
+                    np.take(d5_t[d5_col], idx, out=out[row_idx])
+            return out
+
+        if isinstance(freq, (Minute, Second, Milli, Micro, Nano)):
+            if isinstance(freq, Minute):
+                div_day, div_hour, div_min, div_sec = 1440, 60, 1, 0
+            elif isinstance(freq, Second):
+                div_day, div_hour, div_min, div_sec = 86400, 3600, 60, 1
+            elif isinstance(freq, Milli):
+                div_day, div_hour, div_min, div_sec = (
+                    86_400_000,
+                    3_600_000,
+                    60_000,
+                    1_000,
+                )
+            elif isinstance(freq, Micro):
+                div_day, div_hour, div_min, div_sec = (
+                    86_400_000_000,
+                    3_600_000_000,
+                    60_000_000,
+                    1_000_000,
+                )
+            else:
+                div_day, div_hour, div_min, div_sec = (
+                    86_400_000_000_000,
+                    3_600_000_000_000,
+                    60_000_000_000,
+                    1_000_000_000,
+                )
+
+            ord_arr = start.ordinal + np.arange(length, dtype=np.int64) * n
+            z = ord_arr // div_day
+            idx = z + _CIVIL_EPOCH_OFFSET
+            idx %= _MOD400_DAYS
+            out = np.empty((n_feats, length), dtype=dtype)
+            rem_day = (
+                ord_arr - z * div_day
+                if (
+                    hour_row is not None
+                    or min_row is not None
+                    or (sec_row is not None and div_sec == 1)
+                )
+                else None
+            )
+
+            h_vals: Optional[np.ndarray] = None
+            if hour_row is not None:
+                assert rem_day is not None
+                h_vals = rem_day // div_hour
+                np.take(
+                    _get_ring_table("h24", dtype), h_vals, out=out[hour_row]
+                )
+
+            if min_row is not None:
+                assert rem_day is not None
+                if div_min == 1:
+                    assert h_vals is not None
+                    m_vals = rem_day - h_vals * 60
+                else:
+                    m_vals = (rem_day // div_min) % 60
+                np.take(
+                    _get_ring_table("m60", dtype), m_vals, out=out[min_row]
+                )
+
+            if sec_row is not None:
+                if div_sec == 0:
+                    out[sec_row].fill(-0.5)
+                else:
+                    if div_sec == 1:
+                        assert rem_day is not None
+                        assert h_vals is not None
+                        s_vals = (rem_day - h_vals * div_hour) % 60
+                    else:
+                        s_vals = (ord_arr // div_sec) % 60
+                    np.take(
+                        _get_ring_table("s60", dtype), s_vals, out=out[sec_row]
+                    )
+
+            if daily_pairs:
+                d5_t = _get_ring_table("d5_t", dtype)
+                for row_idx, d5_col in daily_pairs:
+                    np.take(d5_t[d5_col], idx, out=out[row_idx])
+            return out
+
+        return None
+
     def map_transform(self, data: DataEntry, is_train: bool) -> DataEntry:
         if not self.date_features:
             data[self.output_field] = None
@@ -362,6 +846,12 @@ class AddTimeFeatures(MapTransformation):
         length = target_transformation_length(
             data[self.target_field], self.pred_length, is_train=is_train
         )
+
+        if self._fast_plan is not None:
+            fast_result = self._fast_map_transform(start, length)
+            if fast_result is not None:
+                data[self.output_field] = fast_result
+                return data
 
         index = pd.period_range(start, periods=length, freq=start.freq)
 
